@@ -17,5 +17,8 @@ RUN hash=$(perl -0777 -ne 'print $1 if /<script type="importmap">(.*?)<\/script>
 FROM nginxinc/nginx-unprivileged:1.30-alpine
 COPY --from=build /out/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /out/wwwroot /usr/share/nginx/html
+USER root
+RUN chmod a+r /etc/nginx/conf.d/default.conf && chmod -R a+rX /usr/share/nginx/html
+USER nginx
 EXPOSE 8080
 HEALTHCHECK --interval=5s --timeout=4s --start-period=30s --retries=5 CMD ["curl", "--fail", "--silent", "--output", "/dev/null", "http://localhost:8080/"]

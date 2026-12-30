@@ -14,7 +14,9 @@ RUN dotnet publish api/Ledenportaal.Api --arch $TARGETARCH --no-restore --no-sel
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 COPY --from=build /out .
-RUN mkdir /keys && chown $APP_UID /keys
+RUN chmod -R a+rX /app \
+    && mkdir /keys \
+    && chown $APP_UID /keys
 USER $APP_UID
 EXPOSE 8080
 # The image has no curl, but bash can ask for a page itself.

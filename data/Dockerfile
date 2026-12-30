@@ -6,7 +6,7 @@ COPY deploy.sh backup.sh restore.sh ./
 COPY schema ./schema
 COPY reference ./reference
 COPY testdata ./testdata
-RUN chmod +x ./*.sh
+RUN chmod -R a+rX /data && chmod 755 ./*.sh
 USER postgres
 ENTRYPOINT []
 CMD ["/data/deploy.sh"]

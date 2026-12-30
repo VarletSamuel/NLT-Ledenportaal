@@ -18,4 +18,3 @@ backups/
 # Samuel localhost testing
 docs/2026*
 docs/nas-deployment.md
-compose.nas.yaml

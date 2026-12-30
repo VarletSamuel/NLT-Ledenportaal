@@ -1,0 +1,86 @@
+@page "/wedstrijden/{Id:int}"
+
+@if (names is null || detail is null)
+{
+    <Loading />
+    return;
+}
+
+<PageTitle>@detail.Competition.Name, NLT Ledenportaal</PageTitle>
+<a class="back" href="wedstrijden">Alle wedstrijden</a>
+<div class="page-head">
+    <div>
+        <h1>@detail.Competition.Name</h1>
+        <p><SportBadge Code="@detail.Competition.SportCode" Name="@names.SportName(detail.Competition.SportCode)" /> op @Formats.Date(detail.Competition.Date) in @detail.Competition.Location</p>
+    </div>
+    <div class="buttons">
+        <button type="button" @onclick="AddAsync"><Icon Name="plus" />Resultaat toevoegen</button>
+        @if (detail.Competition.CanEdit)
+        {
+            <button type="button" class="quiet" @onclick="() => isEditing = true">Wijzigen</button>
+        }
+        @if (IsManager)
+        {
+            <button type="button" class="quiet danger" @onclick="() => isDeleting = true">Verwijderen</button>
+        }
+    </div>
+</div>
+
+@if (detail.Results.Length == 0)
+{
+    <p class="empty">Er zijn nog geen resultaten van leden die jij kunt zien.</p>
+}
+else
+{
+    <div class="panel"><ResultTable Results="detail.Results" ShowMember OnEdit="r => editing = r" /></div>
+}
+
+@if (members is not null || editing is not null)
+{
+    <ResultDialog CompetitionId="Id" CompetitionName="@detail.Competition.Name" SportCode="@detail.Competition.SportCode" Members="members ?? []" Result="editing" OnClose="Close" OnSaved="SavedAsync" />
+}
+@if (isEditing)
+{
+    <CompetitionDialog Competition="detail.Competition" Names="names" OnClose="() => isEditing = false" OnSaved="_ => SavedAsync(true)" />
+}
+@if (isDeleting)
+{
+    <ActionDialog Title="Wedstrijd verwijderen?" Label="Verwijderen" IsDanger Action="DeleteAsync" OnClose="() => isDeleting = false">
+        <p>@detail.Competition.Name op @Formats.Date(detail.Competition.Date).</p>
+    </ActionDialog>
+}
+
+@code {
+    private Lookups? names;
+    private CompetitionDetail? detail;
+    private MemberListItem[]? members;  // while adding a result
+    private ResultItem? editing;
+    private bool isEditing, isDeleting;
+
+    [Parameter] public int Id { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        names = await Lists.GetAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => detail = await Api.GetAsync<CompetitionDetail>($"/competitions/{Id}");
+
+    private Task AddAsync() => TryAsync(async () => members = await Api.GetAsync<MemberListItem[]>("/members"));
+
+    private void Close() => (members, editing, isEditing) = (null, null, false);
+
+    private async Task SavedAsync(bool close)
+    {
+        if (close) Close();
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync()
+    {
+        await Api.DeleteAsync($"/competitions/{Id}");
+        Toasts.Done("De wedstrijd is verwijderd.");
+        Navigation.NavigateTo("wedstrijden");
+    }
+}

@@ -1,0 +1,114 @@
+@page "/beheer/import"
+@attribute [Authorize(Roles = RoleCodes.Managers)]
+
+<PageTitle>Leden importeren, NLT Ledenportaal</PageTitle>
+<a class="back" href="beheer">Beheer</a>
+<div class="page-head"><h1>Leden importeren</h1></div>
+
+@if (preview is null)
+{
+    <div class="panel">
+        <ol class="steps-list">
+            <li><div>Exporteer je ledenlijst uit SportEasy, of vul <a href="ledenlijst-voorbeeld.csv" download>het voorbeeldbestand</a> in met Excel. Voornaam, achternaam en geboortedatum zijn verplicht.</div></li>
+            <li><div>Bewaar het bestand in Excel als CSV UTF-8.</div></li>
+            <li><div>Kies het bestand hier. Je krijgt eerst een overzicht te zien, er wordt nog niets bewaard.<InputFile accept=".csv,text/csv" OnChange="PreviewAsync" aria-label="CSV-bestand met leden" /></div></li>
+        </ol>
+        @if (Busy)
+        {
+            <Loading />
+        }
+        @if (problem is not null)
+        {
+            <p class="message error lines" role="alert">@problem</p>
+        }
+    </div>
+}
+else
+{
+    var (added, existing, wrong) = (Count(ImportStatus.New), Count(ImportStatus.Exists), Count(ImportStatus.Error));
+    <p class="message">
+        @added @(added == 1 ? "nieuw lid" : "nieuwe leden")@(existing > 0 ? $", {existing} al in het portaal" : "")@(wrong > 0 ? $", {wrong} met een fout" : "").
+        @(wrong > 0 ? "Regels met een fout worden overgeslagen. Verbeter ze in het bestand en importeer het opnieuw: wie er al is, wordt niet dubbel toegevoegd." : "")
+    </p>
+    @if (preview.IgnoredColumns.Length > 0)
+    {
+        <p class="message warning">Deze kolommen kent het portaal niet en worden overgeslagen: @string.Join(", ", preview.IgnoredColumns).</p>
+    }
+    <div class="section-head">
+        <div class="buttons">
+            <button type="button" disabled="@(Busy || added == 0)" @onclick="ImportAsync">@(added == 1 ? "1 lid importeren" : $"{added} leden importeren")</button>
+            <button type="button" class="quiet" @onclick="() => preview = null">Ander bestand kiezen</button>
+        </div>
+    </div>
+    <div class="panel">
+        <table class="table stack">
+            <thead><tr><th>Naam</th><th>Regel</th><th>Status</th><th>Geboren</th><th>Groep</th><th>Ouders</th><th>Opmerking</th></tr></thead>
+            <tbody>
+                @foreach (var row in preview.Rows.OrderByDescending(r => r.Status == ImportStatus.Error).ThenBy(r => r.LineNo))
+                {
+                    <tr @key="row.LineNo">
+                        <td class="title nowrap">@row.Member.FirstName @row.Member.LastName</td>
+                        <td data-label="Regel">@row.LineNo</td>
+                        <td data-label="Status">
+                            @switch (row.Status)
+                            {
+                                case ImportStatus.New:
+                                    <span class="badge done">Nieuw</span>
+                                    break;
+                                case ImportStatus.Exists:
+                                    <span class="badge">Bestaat al</span>
+                                    break;
+                                default:
+                                    <span class="badge error">Fout</span>
+                                    break;
+                            }
+                        </td>
+                        <td data-label="Geboren" class="nowrap">@(row.Member.BirthDate is { } birth ? Formats.Date(birth) : "")</td>
+                        <td data-label="Groep" class="nowrap">@row.Member.GroupName</td>
+                        <td data-label="Ouders">@string.Join(", ", row.Member.Guardians.Select(g => $"{g.FirstName} {g.LastName}"))</td>
+                        <td data-label="Opmerking" class="small"><span class="lines">@string.Join("\n", row.Messages)</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private const int MaxBytes = 2_000_000;
+    private ImportPreview? preview;
+    private string? problem;
+
+    private int Count(ImportStatus status) => preview!.Rows.Count(r => r.Status == status);
+
+    private async Task PreviewAsync(InputFileChangeEventArgs e)
+    {
+        problem = null;
+        if (e.File.Size > MaxBytes)
+        {
+            problem = "Dit bestand is te groot. Kies een CSV-bestand van hoogstens 2 MB.";
+            return;
+        }
+        await TryAsync(async () =>
+        {
+            using var content = new MemoryStream();
+            await e.File.OpenReadStream(MaxBytes).CopyToAsync(content);
+            try
+            {
+                preview = await Api.PostAsync<ImportPreview>("/import/members/preview", new ByteArrayContent(content.ToArray()));
+            }
+            catch (ApiException error)
+            {
+                problem = error.Message;  // stays on the page, next to the file
+            }
+        });
+    }
+
+    private Task ImportAsync() => TryAsync(async () =>
+    {
+        var members = preview!.Rows.Where(r => r.Status == ImportStatus.New).Select(r => r.Member).ToList();
+        var result = await Api.PostAsync<ImportResult>("/import/members", new ImportInput { Members = members });
+        Toasts.Done(result.Imported == 1 ? "1 lid is toegevoegd." : $"{result.Imported} leden zijn toegevoegd.");
+        Navigation.NavigateTo("leden");
+    });
+}

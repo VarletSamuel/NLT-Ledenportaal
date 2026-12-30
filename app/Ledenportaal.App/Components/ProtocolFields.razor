@@ -1,0 +1,18 @@
+<Field Label="Protocol" For="() => Result.FtpProtocolCode">
+    <InputSelect @bind-Value="Result.FtpProtocolCode">
+        <option value="">Kies een protocol</option>
+        @foreach (var protocol in Names.FtpProtocols)
+        {
+            <option value="@protocol.Code">@protocol.Name</option>
+        }
+    </InputSelect>
+</Field>
+@if (Result.FtpProtocolCode == FtpProtocolCodes.Other)
+{
+    <Field Label="Welk protocol?" For="() => Result.FtpProtocolNote" Optional><TextInput @bind-Value="Result.FtpProtocolNote" autocomplete="off" /></Field>
+}
+
+@code {
+    [Parameter, EditorRequired] public TestResultInput Result { get; set; } = null!;
+    [Parameter, EditorRequired] public Lookups Names { get; set; } = null!;
+}

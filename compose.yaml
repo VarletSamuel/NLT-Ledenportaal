@@ -1,0 +1,70 @@
+# The whole portal on your own computer, with made-up members:
+#
+#     docker compose up --build
+#
+# Then open http://localhost:8080. The logins are in README.md.
+# For the NAS there is compose.nas.yaml.
+
+name: ledenportaal-local  # another name than on the NAS, so the two can never use the same database
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ledenportaal
+      POSTGRES_USER: ledenportaal
+      POSTGRES_PASSWORD: local-only
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      # Through the network: while a new database is being set up, only the local socket works.
+      test: ["CMD", "pg_isready", "--host=localhost", "--username=ledenportaal"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Runs the SQL files that are new, then stops.
+  db-deploy:
+    build: data
+    tmpfs: ["/var/lib/postgresql"]  # keeps no database itself, so it doesn't need a volume for one
+    environment:
+      PGHOST: db
+      PGDATABASE: ledenportaal
+      PGUSER: ledenportaal
+      PGPASSWORD: local-only
+      API_DB_PASSWORD: local-only
+      LOAD_TESTDATA: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    environment:
+      ConnectionStrings__Database: Host=db;Database=ledenportaal;Username=ledenportaal_api;Password=local-only
+      KeysFolder: /keys
+      # Easier for testing, and only acceptable because nobody else can reach your computer.
+      Security__RequireTwoFactor: "false"
+      Security__Https: "false"
+    volumes:
+      - api-keys:/keys
+    depends_on:
+      db-deploy:
+        condition: service_completed_successfully
+
+  app:
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+    ports:
+      # Only reachable from this computer. To try it on a phone: APP_ADDRESS=0.0.0.0 docker compose up
+      - "${APP_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  db-data:   # the database: stays when the containers are removed
+  api-keys:  # keeps everyone signed in when the API is replaced

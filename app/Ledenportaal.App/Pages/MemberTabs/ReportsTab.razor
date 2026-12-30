@@ -1,0 +1,54 @@
+<div class="section-head"><h2>Gemaakte rapporten</h2><a class="button" href="leden/@Member.Id/rapport"><Icon Name="plus" />Rapport maken</a></div>
+
+@if (Member.Reports.Length == 0)
+{
+    <p class="empty">Er is nog geen rapport van @Member.FirstName.</p>
+}
+else
+{
+    <div class="panel">
+        <table class="table stack">
+            <thead><tr><th>Periode</th><th>Gemaakt</th><th>Klaargezet voor</th><th aria-label="Acties"></th></tr></thead>
+            <tbody>
+                @foreach (var report in Member.Reports)
+                {
+                    <tr @key="report.Id">
+                        <td class="title">@Periods.Text(report.PeriodStart, report.PeriodEnd, Names)</td>
+                        <td data-label="Gemaakt">@report.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) door @report.CreatedBy</td>
+                        <td data-label="Klaargezet voor" class="small"><span class="lines">@string.Join("\n", report.Recipients)</span></td>
+                        <td class="actions">
+                            <a class="button icon-button" href="api/reports/@report.Id/pdf" target="_blank" title="PDF openen"><Icon Name="report" /></a>
+                            <button type="button" class="icon-button" title="Mailen" @onclick="() => mailing = report"><Icon Name="mail" /></button>
+                            <button type="button" class="icon-button" title="Verwijderen" @onclick="() => deleting = report"><Icon Name="trash" /></button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@if (mailing is not null)
+{
+    <Modal Title="@($"Rapport van {Member.FirstName} mailen")" OnClose="() => mailing = null">
+        <ReportMail ReportId="mailing.Id" FileName="@mailing.FileName" Member="Member" Period="@Periods.Text(mailing.PeriodStart, mailing.PeriodEnd, Names)" Recipients="mailing.Recipients" />
+    </Modal>
+}
+@if (deleting is not null)
+{
+    <ActionDialog Title="Rapport verwijderen?" Label="Verwijderen" IsDanger Action="DeleteAsync" OnClose="() => deleting = null">
+        <p>De PDF van @Periods.Text(deleting.PeriodStart, deleting.PeriodEnd, Names) verdwijnt uit het portaal. Een mail die al verstuurd is, blijft bij de ontvanger.</p>
+    </ActionDialog>
+}
+
+@code {
+    private ReportItem? mailing, deleting;
+
+    private async Task DeleteAsync()
+    {
+        await Api.DeleteAsync($"/reports/{deleting!.Id}");
+        deleting = null;
+        Toasts.Done("Het rapport is verwijderd.");
+        await OnChanged.InvokeAsync();
+    }
+}

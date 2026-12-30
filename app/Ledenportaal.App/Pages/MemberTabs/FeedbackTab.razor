@@ -1,0 +1,73 @@
+<div class="panel">
+    <h2>Nieuwe feedback</h2>
+    <InputForm Model="input" Save="AddAsync" Label="Feedback bewaren">
+        <FeedbackFields Input="input" Names="Names" />
+    </InputForm>
+</div>
+
+@if (Member.Feedback.Length == 0)
+{
+    <p class="empty">Er is nog geen feedback over @Member.FirstName.</p>
+}
+else
+{
+    <div class="section-head">
+        <h2>Eerdere feedback</h2>
+        @if (Member.Feedback.Select(f => f.SportCode).Distinct().Count() > 1)
+        {
+            <label>
+                Sport
+                <select @bind="sport">
+                    <option value="all">Alles</option>
+                    @foreach (var item in Member.Feedback.Select(f => f.SportCode ?? "").Distinct().Order())
+                    {
+                        <option value="@item">@Names.SportName(item.Length == 0 ? null : item)</option>
+                    }
+                </select>
+            </label>
+        }
+    </div>
+    <div class="panel">
+        @foreach (var item in Member.Feedback.Where(f => sport == "all" || sport == (f.SportCode ?? "")))
+        {
+            <article class="quote" @key="item.Id">
+                <div class="quote-head">
+                    <strong>@item.AuthorName</strong>
+                    <span class="muted">@Formats.Date(item.Date)</span>
+                    <SportBadge Code="@item.SportCode" Name="@Names.SportName(item.SportCode)" />
+                    <span class="badge @(item.Visibility switch { FeedbackVisibility.Shared => "done", FeedbackVisibility.HeadCoach => "warning", _ => "" })">@FeedbackVisibility.Label(item.Visibility)</span>
+                    @if (item.CanEdit)
+                    {
+                        <span class="buttons keep"><button type="button" class="icon-button" title="Wijzigen" @onclick="() => editing = item"><Icon Name="edit" /></button></span>
+                    }
+                </div>
+                <p class="lines">@item.Body</p>
+            </article>
+        }
+    </div>
+}
+
+@if (editing is not null)
+{
+    <FeedbackDialog Item="editing" Names="Names" OnClose="() => editing = null" OnSaved="SavedAsync" />
+}
+
+@code {
+    private FeedbackInput input = new() { Date = Today };
+    private FeedbackItem? editing;
+    private string sport = "all";
+
+    private async Task AddAsync()
+    {
+        await Api.PostAsync($"/members/{Member.Id}/feedback", input);
+        Toasts.Done("Je feedback is bewaard.");
+        input = new() { Date = Today, SportCode = input.SportCode, Visibility = input.Visibility };
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task SavedAsync()
+    {
+        editing = null;
+        await OnChanged.InvokeAsync();
+    }
+}

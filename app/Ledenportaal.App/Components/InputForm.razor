@@ -1,0 +1,53 @@
+@* A form that checks the rules of the input class, saves, and shows what the API says about it. *@
+<EditForm Model="Model" OnValidSubmit="SaveAsync" class="form">
+    <DataAnnotationsValidator />
+    @ChildContent
+    <ValidationSummary Model="Model" />
+    @if (problem is not null)
+    {
+        <p class="message error lines" role="alert">@problem</p>
+    }
+    <div class="buttons">
+        <button type="submit" class="@(IsDanger ? "danger" : "")" disabled="@isBusy" @onclick="() => useSecond = false">@Label</button>
+        @if (SecondSave.HasDelegate)
+        {
+            <button type="submit" class="quiet" disabled="@isBusy" @onclick="() => useSecond = true">@SecondLabel</button>
+        }
+        @if (OnCancel.HasDelegate)
+        {
+            <button type="button" class="quiet" @onclick="OnCancel">Annuleren</button>
+        }
+        @ExtraButtons
+    </div>
+</EditForm>
+
+@code {
+    private bool isBusy, useSecond;
+    private string? problem;
+
+    [Parameter, EditorRequired] public object Model { get; set; } = null!;
+    [Parameter] public string Label { get; set; } = "Bewaren";
+    [Parameter] public bool IsDanger { get; set; }
+    /// <summary>An ApiException is shown in the form. As an EventCallback it also refreshes the page that holds the form.</summary>
+    [Parameter, EditorRequired] public EventCallback Save { get; set; }
+    [Parameter] public string SecondLabel { get; set; } = "";
+    [Parameter] public EventCallback SecondSave { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? ExtraButtons { get; set; }
+
+    private async Task SaveAsync()
+    {
+        if (isBusy) return;
+        (isBusy, problem) = (true, null);
+        try
+        {
+            await (useSecond ? SecondSave : Save).InvokeAsync();
+        }
+        catch (ApiException e)
+        {
+            problem = e.Message;
+        }
+        isBusy = false;
+    }
+}

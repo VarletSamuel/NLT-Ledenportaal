@@ -1,0 +1,39 @@
+@using System.Linq.Expressions
+@implements IDisposable
+@typeparam TValue
+
+@* One field of a form: the label, the input itself, a hint, and what is wrong with it. *@
+<label class="field @(Wide ? "wide" : "")">
+    <span class="label">@Label @if (Optional) { <span class="optional">niet verplicht</span> }</span>
+    @ChildContent
+    @if (Hint is not null)
+    {
+        <span class="hint">@Hint</span>
+    }
+    <span class="@(keepSpace ? "problems" : "")"><ValidationMessage For="For" /></span>
+</label>
+
+@code {
+    private bool keepSpace;
+    private FieldIdentifier identifier;
+
+    [CascadingParameter] public EditContext Context { get; set; } = null!;
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public Expression<Func<TValue>> For { get; set; } = null!;
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public bool Optional { get; set; }
+    [Parameter] public bool Wide { get; set; }
+
+    protected override void OnInitialized() => Context.OnValidationStateChanged += Refresh;
+    protected override void OnParametersSet() => identifier = FieldIdentifier.Create(For);  // not in Refresh: a form that closes calls that when its data is already gone
+    public void Dispose() => Context.OnValidationStateChanged -= Refresh;
+
+    // A message keeps its space after the problem is solved. Otherwise the button below jumps away when you click it right after typing.
+    private void Refresh(object? sender, ValidationStateChangedEventArgs e)
+    {
+        if (keepSpace || !Context.GetValidationMessages(identifier).Any()) return;
+        keepSpace = true;
+        StateHasChanged();
+    }
+}

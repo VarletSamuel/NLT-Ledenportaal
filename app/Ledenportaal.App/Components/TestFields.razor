@@ -1,0 +1,46 @@
+@* The result of one athlete. Which fields there are depends on the kind of test. *@
+@if (Type == TestTypeCodes.RunLactate)
+{
+    <div class="steps">
+        <div class="step head"><span></span><span>Tempo (min/km)</span><span>Lactaat (mmol/l)</span><span>Hartslag</span><span></span></div>
+        @foreach (var step in Result.Steps)
+        {
+            <div class="step" @key="step">
+                <span class="muted">@(Result.Steps.IndexOf(step) + 1)</span>
+                <PaceInput @bind-Value="step.PaceSPerKm" aria-label="Tempo in minuten per kilometer" />
+                <DecimalInput @bind-Value="step.LactateMmol" aria-label="Lactaat in mmol per liter" />
+                <WholeNumberInput @bind-Value="step.HeartRate" aria-label="Hartslag" />
+                <button type="button" class="icon-button" title="Stap verwijderen" @onclick="() => Result.Steps.Remove(step)"><Icon Name="close" /></button>
+                <ObjectErrors Model="step" />
+            </div>
+        }
+        <div><button type="button" class="link-button" @onclick="() => Result.Steps.Add(new())">Stap toevoegen</button></div>
+    </div>
+}
+<div class="test-fields">
+    @switch (Type)
+    {
+        case TestTypeCodes.Swim20Min:
+            <label>Tijd<DurationInput @bind-Value="Result.DurationS" /></label>
+            <label>Afstand (m)<WholeNumberInput @bind-Value="Result.DistanceM" /></label>
+            <label>Tempo<output>@(Result is { DurationS: { } time, DistanceM: { } distance and > 0 } ? Formats.Pace(Metrics.SecondsPer100M(time, distance)) + " /100 m" : "-")</output></label>
+            break;
+        case TestTypeCodes.Run3Km:
+            <label>Tijd<DurationInput @bind-Value="Result.DurationS" /></label>
+            <label>Tempo<output>@(Result.DurationS is { } run ? Formats.Pace(Metrics.SecondsPerKm(run, 3)) + " /km" : "-")</output></label>
+            break;
+        case TestTypeCodes.BikeFtp:
+            <label>FTP (watt)<WholeNumberInput @bind-Value="Result.FtpWatts" /></label>
+            <label>Gewicht (kg)<DecimalInput @bind-Value="Result.WeightKg" /></label>
+            <label>Gem. hartslag<WholeNumberInput @bind-Value="Result.AverageHeartRate" /></label>
+            <label>Per kg<output>@(Result is { FtpWatts: { } watts, WeightKg: { } kg and > 0 } ? Formats.Number(Metrics.WattsPerKg(watts, kg), 2) + " W/kg" : "-")</output></label>
+            break;
+    }
+    <label class="grow">Opmerking (niet verplicht)<TextInput @bind-Value="Result.Notes" autocomplete="off" /></label>
+</div>
+<ObjectErrors Model="Result" />
+
+@code {
+    [Parameter, EditorRequired] public string Type { get; set; } = "";
+    [Parameter, EditorRequired] public TestResultInput Result { get; set; } = null!;
+}

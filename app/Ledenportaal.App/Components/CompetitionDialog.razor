@@ -1,0 +1,43 @@
+@inject ApiClient Api
+@inject Toasts Toasts
+
+<Modal Title="@(Competition is null ? "Nieuwe wedstrijd" : "Wedstrijd wijzigen")" OnClose="OnClose">
+    <InputForm Model="input" Save="SaveAsync" OnCancel="OnClose">
+        <Field Label="Naam" For="() => input.Name" Wide><TextInput @bind-Value="input.Name" autocomplete="off" /></Field>
+        <Field Label="Datum" For="() => input.Date"><InputDate @bind-Value="input.Date" /></Field>
+        <Field Label="Sport" For="() => input.SportCode">
+            <InputSelect @bind-Value="input.SportCode">
+                @foreach (var sport in Names.Sports)
+                {
+                    <option value="@sport.Code">@sport.Name</option>
+                }
+            </InputSelect>
+        </Field>
+        <Field Label="Plaats" For="() => input.Location" Wide><TextInput @bind-Value="input.Location" autocomplete="off" /></Field>
+    </InputForm>
+</Modal>
+
+@code {
+    private CompetitionInput input = new();
+
+    /// <summary>The competition to change; without one, a new competition is made.</summary>
+    [Parameter] public CompetitionItem? Competition { get; set; }
+    [Parameter, EditorRequired] public Lookups Names { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+
+    /// <summary>Gives the number of the competition.</summary>
+    [Parameter, EditorRequired] public EventCallback<int> OnSaved { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (Competition is { } c) input = new() { Name = c.Name, Date = c.Date, Location = c.Location, SportCode = c.SportCode };
+    }
+
+    private async Task SaveAsync()
+    {
+        var id = Competition?.Id ?? await Api.PostAsync<int>("/competitions", input);
+        if (Competition is not null) await Api.PutAsync($"/competitions/{id}", input);
+        Toasts.Done("De wedstrijd is bewaard.");
+        await OnSaved.InvokeAsync(id);
+    }
+}

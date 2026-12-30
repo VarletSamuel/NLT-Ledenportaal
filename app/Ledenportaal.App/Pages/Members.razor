@@ -1,0 +1,86 @@
+@page "/leden"
+
+<PageTitle>Leden, NLT Ledenportaal</PageTitle>
+
+<div class="page-head">
+    <h1>Leden</h1>
+    @if (IsManager)
+    {
+        <div class="buttons">
+            <a class="button" href="leden/nieuw"><Icon Name="plus" />Nieuw lid</a>
+            <a class="button quiet" href="beheer/import">Importeren</a>
+        </div>
+    }
+</div>
+
+@if (members is null || lists is null)
+{
+    <Loading />
+    return;
+}
+
+<div class="filters">
+    <label class="grow">Zoek op naam<input type="search" @bind="search" @bind:event="oninput" autocomplete="off" /></label>
+    <label>
+        Groep
+        <select value="@GroupId" @onchange="ChooseGroup">
+            <option value="">Alle groepen</option>
+            @foreach (var group in lists.Groups)
+            {
+                <option value="@group.Id">@group.Name</option>
+            }
+        </select>
+    </label>
+    @if (members.Any(m => m.LeftOn < Today))
+    {
+        <label class="check"><input type="checkbox" @bind="showFormer" />Ook wie gestopt is</label>
+    }
+</div>
+
+@if (Shown is { Count: > 0 } shown)
+{
+    <p class="muted small">@shown.Count @(shown.Count == 1 ? "lid" : "leden")</p>
+    <div class="panel rows">
+        @foreach (var member in shown)
+        {
+            <a href="leden/@member.Id" @key="member.Id">
+                <span class="grow"><strong>@member.LastName @member.FirstName</strong> <span class="muted nowrap">@Formats.Age(member.BirthDate, Today) jaar</span></span>
+                @if (member.LeftOn < Today)
+                {
+                    <span class="badge">Gestopt</span>
+                }
+                @foreach (var group in member.Groups)
+                {
+                    <span class="badge accent">@group.Name</span>
+                }
+            </a>
+        }
+    </div>
+}
+else
+{
+    <p class="empty">@(members.Length == 0 ? "Er zijn nog geen leden die jij kunt zien." : "Geen leden gevonden.")</p>
+}
+
+@code {
+    private MemberListItem[]? members;
+    private Lookups? lists;
+    private string search = "";
+    private bool showFormer;
+
+    [SupplyParameterFromQuery(Name = "groep")] public int? GroupId { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        lists = await Lists.GetAsync();
+        members = await Api.GetAsync<MemberListItem[]>("/members");
+    }
+
+    private List<MemberListItem> Shown =>
+        [.. members!.Where(m => (showFormer || m.LeftOn is null || m.LeftOn >= Today)
+            && (GroupId is null || m.Groups.Any(g => g.Id == GroupId))
+            && SearchText.Matches($"{m.FirstName} {m.LastName} {m.FirstName}", search))];
+
+    private void ChooseGroup(ChangeEventArgs e) =>
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("groep", int.TryParse(e.Value as string, out var id) ? id : null), replace: true);
+}

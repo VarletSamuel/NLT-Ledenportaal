@@ -1,0 +1,30 @@
+@implements IDisposable
+
+@* What is wrong with any field of an object. For compact forms without room for a message at each field. *@
+<div class="@(keepSpace ? "problems" : "")">
+    @foreach (var message in messages)
+    {
+        <div class="validation-message">@message</div>
+    }
+</div>
+
+@code {
+    private string[] messages = [];
+    private bool keepSpace;
+
+    [CascadingParameter] public EditContext Context { get; set; } = null!;
+    [Parameter, EditorRequired] public object Model { get; set; } = null!;
+
+    /// <summary>The names of the fields to look at. Without this: all of them.</summary>
+    [Parameter] public string[]? Only { get; set; }
+
+    protected override void OnInitialized() => Context.OnValidationStateChanged += Refresh;
+    public void Dispose() => Context.OnValidationStateChanged -= Refresh;
+
+    private void Refresh(object? sender, ValidationStateChangedEventArgs e)
+    {
+        messages = [.. (Only ?? Model.GetType().GetProperties().Select(p => p.Name)).SelectMany(name => Context.GetValidationMessages(new FieldIdentifier(Model, name))).Distinct()];
+        keepSpace |= messages.Length > 0;  // or the button jumps away when you click it right after solving the problem
+        StateHasChanged();
+    }
+}

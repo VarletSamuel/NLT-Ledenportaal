@@ -1,0 +1,164 @@
+@page "/leden/{Id:int}/rapport"
+@attribute [Authorize(Roles = RoleCodes.Managers)]
+@implements IAsyncDisposable
+@inject Browser Browser
+
+@if (member is null || names is null)
+{
+    <Loading />
+    return;
+}
+
+<PageTitle>Rapport van @member.Name, NLT Ledenportaal</PageTitle>
+<a class="back" href="leden/@Id/rapporten">@member.Name</a>
+<div class="page-head">
+    <h1>Rapport maken</h1>
+    @if (next is not null)
+    {
+        <a class="button quiet" href="leden/@next.Id/rapport?groep=@GroupId">Volgende: @next.Name<Icon Name="next" /></a>
+    }
+</div>
+
+@if (report is not null)
+{
+    <p class="message done">Het rapport van @member.FirstName is klaar en bewaard.</p>
+    <div class="panel">
+        <ReportMail @key="report.Id" ReportId="report.Id" FileName="@report.FileName" Member="member" Period="@Periods.Text(input.PeriodStart!.Value, input.PeriodEnd!.Value, names)" Recipients="[.. input.Recipients]" StartNow />
+    </div>
+    <p><button type="button" class="link-button" @onclick="() => report = null">Terug naar het rapport</button></p>
+    return;
+}
+
+<div class="panel">
+    <InputForm Model="input" Label="PDF maken en mail openen" Save="CreateAsync" SecondLabel="Voorbeeld bekijken" SecondSave="PreviewAsync">
+        <Field Label="Periode" For="() => seasonId">
+            <InputSelect @bind-Value="seasonId" @bind-Value:after="SeasonChanged">
+                @foreach (var season in names.Seasons)
+                {
+                    <option value="@season.Id">Seizoen @season.Name</option>
+                }
+                <option value="0">Andere periode</option>
+            </InputSelect>
+        </Field>
+        @if (seasonId == 0)
+        {
+            <Field Label="Van" For="() => input.PeriodStart"><InputDate @bind-Value="input.PeriodStart" /></Field>
+            <Field Label="Tot en met" For="() => input.PeriodEnd"><InputDate @bind-Value="input.PeriodEnd" /></Field>
+        }
+
+        <fieldset>
+            <legend>Wat staat erin?</legend>
+            <label class="check"><InputCheckbox @bind-Value="input.IncludeTests" />Testen, met de evolutie over de jaren</label>
+            <label class="check"><InputCheckbox @bind-Value="input.IncludeCompetitions" />Wedstrijden</label>
+            <label class="check"><InputCheckbox @bind-Value="input.IncludeTrajectory" />Traject</label>
+            <label class="check"><InputCheckbox @bind-Value="input.IncludeFeedback" />Feedback die gedeeld mag worden</label>
+        </fieldset>
+
+        <Field Label="Persoonlijk woordje" For="() => input.Message" Hint="Komt bovenaan in het rapport. Schrijf hier geen medische informatie." Optional Wide><TextAreaInput @bind-Value="input.Message" /></Field>
+
+        <fieldset>
+            <legend>Voor wie?</legend>
+            @if (isAdult && addresses.Any(a => a.IsParent))
+            {
+                <p class="small muted">@member.FirstName is 18 of ouder. Stuur het rapport alleen naar de ouders als @member.FirstName dat goed vindt.</p>
+            }
+            @foreach (var address in addresses)
+            {
+                <label class="check"><input type="checkbox" checked="@input.Recipients.Contains(address.Email)" @onchange="e => Choose(address.Email, e.Value is true)" /><span>@address.Name<br /><span class="muted small">@address.Email</span></span></label>
+            }
+            @if (addresses.Count == 0)
+            {
+                <p>Er is geen e-mailadres bekend. Vul er een in bij de <a href="leden/@Id/gegevens">gegevens</a>, of maak alleen de PDF.</p>
+            }
+        </fieldset>
+    </InputForm>
+</div>
+
+@if (previewUrl is not null)
+{
+    <div class="section-head"><h2>Voorbeeld</h2><a href="@previewUrl" target="_blank">Open in een nieuw venster</a></div>
+    <iframe class="preview" src="@previewUrl" title="Voorbeeld van het rapport"></iframe>
+}
+
+@code {
+    private sealed record Address(string Name, string Email, bool IsParent);
+
+    private Lookups? names;
+    private MemberDossier? member;
+    private MemberListItem? next;
+    private List<Address> addresses = [];
+    private ReportInput input = new();
+    private PreparedReport? report;
+    private int seasonId;
+    private bool isAdult;
+    private string? previewUrl;
+
+    [Parameter] public int Id { get; set; }
+
+    /// <summary>With a group, there is a button to go on to the next member of that group.</summary>
+    [SupplyParameterFromQuery(Name = "groep")] public int? GroupId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await ReleasePreviewAsync();
+        (member, next, report) = (null, null, null);
+        names = await Lists.GetAsync();
+        var dossier = await Api.GetAsync<MemberDossier>($"/members/{Id}");
+
+        isAdult = Formats.Age(dossier.BirthDate, Today) >= 18;
+        addresses =
+        [
+            .. dossier.Email is { } own ? new Address[] { new(dossier.Name, own, false) } : [],
+            .. dossier.Guardians.Where(g => g.Email is not null).Select(g => new Address($"{g.Name} ({names.RelationName(g.RelationCode).ToLowerInvariant()})", g.Email!, true)),
+        ];
+        var parents = isAdult ? [] : dossier.Guardians.Where(g => g is { ReceivesReports: true, Email: not null }).Select(g => g.Email!);
+
+        // The settings stay the same when going on to the next member; the personal message doesn't.
+        input.Message = null;
+        input.Recipients = [.. parents.Prepend(dossier.Email).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)];
+        if (input.PeriodStart is null)
+        {
+            seasonId = names.CurrentSeasonId ?? names.Seasons.FirstOrDefault()?.Id ?? 0;
+            SeasonChanged();
+        }
+        if (GroupId is not null)
+        {
+            var group = (await Api.GetAsync<MemberListItem[]>("/members")).Where(m => m.Groups.Any(g => g.Id == GroupId)).ToList();
+            next = group.SkipWhile(m => m.Id != Id).Skip(1).FirstOrDefault();
+        }
+        member = dossier;
+    }
+
+    private void SeasonChanged()
+    {
+        if (names!.Seasons.FirstOrDefault(s => s.Id == seasonId) is { } season) (input.PeriodStart, input.PeriodEnd) = (season.StartDate, season.EndDate);
+    }
+
+    private void Choose(string email, bool isChosen)
+    {
+        input.Recipients.Remove(email);
+        if (isChosen) input.Recipients.Add(email);
+    }
+
+    private async Task PreviewAsync()
+    {
+        var pdf = await Api.PostForFileAsync($"/members/{Id}/reports/preview", input);
+        await ReleasePreviewAsync();
+        previewUrl = await Browser.CreateFileUrlAsync(pdf, "application/pdf");
+    }
+
+    private async Task CreateAsync()
+    {
+        report = await Api.PostAsync<PreparedReport>($"/members/{Id}/reports", input);
+        await ReleasePreviewAsync();
+    }
+
+    private async Task ReleasePreviewAsync()
+    {
+        if (previewUrl is null) return;
+        await Browser.ReleaseFileUrlAsync(previewUrl);
+        previewUrl = null;
+    }
+
+    public async ValueTask DisposeAsync() => await ReleasePreviewAsync();
+}

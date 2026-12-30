@@ -1,0 +1,16 @@
+@page "/beheer"
+@attribute [Authorize(Roles = RoleCodes.Managers)]
+
+<PageTitle>Beheer, NLT Ledenportaal</PageTitle>
+<div class="page-head"><h1>Beheer</h1></div>
+<div class="tiles">
+    <a class="tile" href="beheer/groepen"><strong>Groepen</strong><span class="muted">Wie traint in welke groep, en met welke trainer</span></a>
+    <a class="tile" href="beheer/seizoenen"><strong>Seizoenen</strong><span class="muted">Een nieuw seizoen starten met de groepen van vorig jaar</span></a>
+    <a class="tile" href="beheer/import"><strong>Leden importeren</strong><span class="muted">Een ledenlijst inlezen uit Excel of SportEasy</span></a>
+    <a class="tile" href="rapporten"><strong>Rapporten</strong><span class="muted">Rapporten maken en de tekst van de mail</span></a>
+    @if (SignIn.Me is { IsAdmin: true })
+    {
+        <a class="tile" href="beheer/gebruikers"><strong>Gebruikers</strong><span class="muted">Wie mag inloggen, en met welke rol</span></a>
+        <a class="tile" href="beheer/logboek"><strong>Logboek</strong><span class="muted">Wie wat gewijzigd heeft, en wanneer</span></a>
+    }
+</div>

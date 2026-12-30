@@ -1,0 +1,21 @@
+@inject Browser Browser
+@inject Toasts Toasts
+
+<p>Met zo'n code log je in als je je telefoon niet bij hebt. Elke code werkt één keer. Bewaar ze op een veilige plek, bijvoorbeeld in je wachtwoordkluis. Je ziet ze maar één keer.</p>
+<div class="codes">
+    @foreach (var item in Codes)
+    {
+        <span>@item</span>
+    }
+</div>
+<p><button type="button" class="link-button" @onclick="CopyAsync">Kopieer de codes</button></p>
+
+@code {
+    [Parameter, EditorRequired] public string[] Codes { get; set; } = [];
+
+    private async Task CopyAsync()
+    {
+        if (await Browser.CopyAsync(string.Join("\n", Codes))) Toasts.Done("De codes zijn gekopieerd.");
+        else Toasts.Error("Kopiëren lukt niet in deze browser. Selecteer de codes zelf.");
+    }
+}

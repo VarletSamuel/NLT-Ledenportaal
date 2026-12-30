@@ -1,0 +1,91 @@
+@page "/beheer/logboek"
+@attribute [Authorize(Roles = RoleCodes.Admin)]
+
+<PageTitle>Logboek, NLT Ledenportaal</PageTitle>
+<a class="back" href="beheer">Beheer</a>
+<div class="page-head"><h1>Logboek</h1></div>
+
+<div class="filters">
+    <label>
+        Wat
+        <select @bind="action" @bind:after="LoadAsync">
+            <option value="">Alles</option>
+            @foreach (var (value, name) in AuditText.Actions)
+            {
+                <option value="@value">@name</option>
+            }
+        </select>
+    </label>
+</div>
+
+@if (items is null)
+{
+    <Loading />
+}
+else if (items.Count == 0)
+{
+    <p class="empty">Niets gevonden.</p>
+}
+else
+{
+    <div class="panel">
+        <table class="table stack">
+            <thead><tr><th>Wanneer</th><th>Wie</th><th>Wat</th><th>Lid</th><th>Details</th></tr></thead>
+            <tbody>
+                @foreach (var item in items)
+                {
+                    <tr @key="item.Id">
+                        <td class="title nowrap">@item.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)</td>
+                        <td data-label="Wie">@(item.UserName ?? "Onbekend")</td>
+                        <td data-label="Wat">@AuditText.Action(item.Action)@(item.Action is "create" or "update" or "delete" ? $": {AuditText.Entity(item.Entity).ToLowerInvariant()}" : "")</td>
+                        <td data-label="Lid">
+                            @if (item is { MemberName: not null, MemberId: { } memberId })
+                            {
+                                <a href="leden/@memberId">@item.MemberName</a>
+                            }
+                            else if (item.MemberId is { } removedId)
+                            {
+                                <span class="muted">nr. @removedId</span>
+                            }
+                        </td>
+                        <td data-label="Details" class="small">
+                            @if (AuditText.Details(item.Details, item.Action) is { Length: > 0 } details)
+                            {
+                                <span class="lines">@details</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (hasMore)
+        {
+            <button type="button" class="link-button" @onclick="LoadMoreAsync">Toon oudere</button>
+        }
+    </div>
+}
+
+@code {
+    private const int PageSize = 100;
+    private List<AuditItem>? items;
+    private string action = "";
+    private bool hasMore;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        items = null;
+        await AddAsync([]);
+    }
+
+    private Task LoadMoreAsync() => TryAsync(() => AddAsync(items!));
+
+    private async Task AddAsync(List<AuditItem> shown)
+    {
+        var filter = action.Length == 0 ? "" : $"&action={action}";
+        var page = await Api.GetAsync<AuditItem[]>($"/audit?{(shown.Count == 0 ? "" : $"before={shown[^1].Id}")}{filter}");
+        items = [.. shown, .. page];
+        hasMore = page.Length == PageSize;
+    }
+}

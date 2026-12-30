@@ -1,0 +1,69 @@
+<ol class="path">
+    @foreach (var stage in Names.TrajectoryStages)
+    {
+        var last = Member.Trajectory.FirstOrDefault(t => t.StageCode == stage.Code);
+        var isCurrent = stage.Code == current;
+        <li class="@(last is null ? "" : "reached") @(isCurrent ? "current" : "")" aria-current="@(isCurrent ? "step" : null)">
+            <strong>@stage.Name</strong>
+            <span class="small">@(last is null ? "Nog niet" : $"{Names.DecisionName(last.DecisionCode)} op {Formats.Date(last.Date)}")</span>
+        </li>
+    }
+</ol>
+
+@if (IsManager)
+{
+    <div class="section-head"><h2>Beslissingen</h2><button type="button" @onclick="() => isAdding = true"><Icon Name="plus" />Beslissing toevoegen</button></div>
+}
+else if (Member.Trajectory.Length > 0)
+{
+    <div class="section-head"><h2>Beslissingen</h2></div>
+}
+
+@if (Member.Trajectory.Length == 0)
+{
+    <p class="empty">Er is nog niets beslist over het traject van @Member.FirstName. De hoofdtrainer doet dat.</p>
+}
+else
+{
+    <div class="panel">
+        @foreach (var step in Member.Trajectory)
+        {
+            <article class="quote" @key="step.Id">
+                <div class="quote-head">
+                    <strong>@Names.StageName(step.StageCode): @Names.DecisionName(step.DecisionCode).ToLowerInvariant()</strong>
+                    <span class="muted">@Formats.Date(step.Date), door @step.DecidedBy</span>
+                    @if (IsManager)
+                    {
+                        <span class="buttons keep"><button type="button" class="icon-button" title="Wijzigen of verwijderen" @onclick="() => editing = step"><Icon Name="edit" /></button></span>
+                    }
+                </div>
+                @if (step.Reason is not null)
+                {
+                    <p class="lines">@step.Reason</p>
+                }
+            </article>
+        }
+    </div>
+}
+
+@if (isAdding || editing is not null)
+{
+    <TrajectoryDialog MemberId="Member.Id" MemberName="@Member.Name" Step="editing" Names="Names" OnClose="Close" OnSaved="SavedAsync" />
+}
+
+@code {
+    private bool isAdding;
+    private TrajectoryItem? editing;
+    private string? current;
+
+    // The newest decision is the first one. Someone who stopped isn't in any trajectory now.
+    protected override void OnParametersSet() => current = Member.Trajectory is [{ DecisionCode: not DecisionCodes.Stop } last, ..] ? last.StageCode : null;
+
+    private void Close() => (isAdding, editing) = (false, null);
+
+    private async Task SavedAsync()
+    {
+        Close();
+        await OnChanged.InvokeAsync();
+    }
+}

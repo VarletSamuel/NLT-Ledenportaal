@@ -1,0 +1,22 @@
+@if (Members.Length > 0)
+{
+    <section class="panel">
+        <h3>@Title</h3>
+        <ul>
+            @foreach (var member in Members.Take(8))
+            {
+                <li><a href="@($"leden/{member.Id}{Tab}")">@member.Name</a></li>
+            }
+        </ul>
+        @if (Members.Length > 8)
+        {
+            <p class="muted small">en nog @(Members.Length - 8)</p>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public PersonItem[] Members { get; set; } = [];
+    [Parameter, EditorRequired] public string Tab { get; set; } = "";
+}

@@ -1,0 +1,22 @@
+@page "/leden/nieuw"
+@attribute [Authorize(Roles = RoleCodes.Managers)]
+
+<PageTitle>Nieuw lid, NLT Ledenportaal</PageTitle>
+<a class="back" href="leden">Alle leden</a>
+<div class="page-head"><h1>Nieuw lid</h1></div>
+<div class="panel">
+    <InputForm Model="input" Label="Lid toevoegen" Save="SaveAsync">
+        <MemberFields Input="input" />
+    </InputForm>
+</div>
+
+@code {
+    private readonly MemberInput input = new() { JoinedOn = Today };
+
+    private async Task SaveAsync()
+    {
+        var id = await Api.PostAsync<int>("/members", input);
+        Toasts.Done($"{input.FirstName} {input.LastName} is toegevoegd. Vul nu de ouders in.");
+        Navigation.NavigateTo($"leden/{id}/gegevens");
+    }
+}

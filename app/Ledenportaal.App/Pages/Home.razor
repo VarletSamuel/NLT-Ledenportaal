@@ -1,0 +1,99 @@
+@page "/"
+
+<PageTitle>NLT Ledenportaal</PageTitle>
+
+@if (home is null || lists is null)
+{
+    <Loading />
+    return;
+}
+
+<div class="page-head">
+    <h1>Dag @SignIn.Me?.Name.Split(' ')[0]</h1>
+    <div class="buttons">
+        <a class="button" href="testen/nieuw"><Icon Name="plus" />Testen invullen</a>
+        <a class="button quiet" href="wedstrijden">Wedstrijden</a>
+    </div>
+</div>
+
+@if (home.Groups.Length == 0 && IsManager)
+{
+    <section class="panel">
+        <h2>Zo begin je</h2>
+        <ol class="steps-list">
+            <li><div><a href="beheer/seizoenen">Maak het huidige seizoen</a>.</div></li>
+            @if (SignIn.Me is { IsAdmin: true })
+            {
+                <li><div><a href="beheer/gebruikers">Voeg de trainers toe</a>, zodat ze kunnen inloggen.</div></li>
+            }
+            <li><div><a href="beheer/groepen">Maak de groepen</a> en kies hun trainers.</div></li>
+            <li><div><a href="beheer/import">Importeer de leden</a> uit Excel of SportEasy.</div></li>
+        </ol>
+    </section>
+}
+else if (home.Groups.Length == 0)
+{
+    <p class="empty">Je bent dit seizoen nog niet aan een groep gekoppeld. Vraag dat aan de hoofdtrainer.</p>
+}
+else
+{
+    <div class="tiles">
+        @foreach (var group in home.Groups)
+        {
+            <a class="tile" href="leden?groep=@group.Id">
+                <strong>@group.Name</strong>
+                <span>@group.MemberCount @(group.MemberCount == 1 ? "lid" : "leden")</span>
+                <span class="muted small">@(group.Coaches.Length == 0 ? "Nog geen trainer" : string.Join(", ", group.Coaches))</span>
+            </a>
+        }
+    </div>
+}
+
+@if (home is { Attention: { } attention, Groups.Length: > 0 })
+{
+    <div class="section-head"><h2>Nog te doen</h2></div>
+    <div class="columns">
+        <AttentionList Title="Zonder groep dit seizoen" Members="attention.WithoutGroup" Tab="" />
+        <AttentionList Title="Zonder toestemming voor gezondheidsgegevens" Members="attention.WithoutConsent" Tab="/gegevens" />
+        <AttentionList Title="Zonder e-mailadres voor het rapport" Members="attention.WithoutEmail" Tab="/gegevens" />
+    </div>
+    @if (attention is { WithoutGroup: [], WithoutConsent: [], WithoutEmail: [] })
+    {
+        <p class="message done">Alles is in orde: elk lid heeft een groep, toestemming en een e-mailadres.</p>
+    }
+    @if (SignIn.Me is { IsAdmin: true })
+    {
+        <p class="small muted">@BackupText(attention.LastBackupAt)</p>
+    }
+}
+
+@if (home.RecentTests.Length > 0)
+{
+    <div class="section-head"><h2>Laatste testen</h2><a href="testen">Alle testen</a></div>
+    <div class="panel rows">
+        @foreach (var test in home.RecentTests)
+        {
+            <a href="leden/@test.MemberId/testen">
+                <SportBadge Code="@lists.SportOfTest(test.TestTypeCode)" Name="" />
+                <span class="grow"><strong>@test.MemberName</strong><br /><span class="muted small">@lists.TestTypeName(test.TestTypeCode), @Formats.Date(test.Date)</span></span>
+                <span class="number">@TestText.Result(test)</span>
+            </a>
+        }
+    </div>
+}
+
+@code {
+    private HomePage? home;
+    private Lookups? lists;
+
+    protected override async Task OnInitializedAsync()
+    {
+        lists = await Lists.GetAsync();
+        home = await Api.GetAsync<HomePage>("/home");
+    }
+
+    private static string BackupText(string? lastBackupAt) =>
+        DateTime.TryParse(lastBackupAt, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+            ? $"Laatste back-up: {at.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)}." + (at < DateTime.Now.AddDays(-2) ? " Dat is te lang geleden, kijk de back-up op de server na." : "")
+            : "Er is nog geen back-up gemaakt.";
+}

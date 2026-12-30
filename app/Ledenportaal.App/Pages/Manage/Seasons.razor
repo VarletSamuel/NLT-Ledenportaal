@@ -1,0 +1,123 @@
+@page "/beheer/seizoenen"
+@attribute [Authorize(Roles = RoleCodes.Managers)]
+
+<PageTitle>Seizoenen, NLT Ledenportaal</PageTitle>
+<a class="back" href="beheer">Beheer</a>
+<div class="page-head">
+    <h1>Seizoenen</h1>
+    @if (names is not null)
+    {
+        <button type="button" @onclick="Add"><Icon Name="plus" />Nieuw seizoen</button>
+    }
+</div>
+
+@if (names is null)
+{
+    <Loading />
+    return;
+}
+
+@if (names.Seasons.Length == 0)
+{
+    <p class="empty">Er is nog geen seizoen. Maak er eerst een, daarna kun je leden in groepen zetten.</p>
+}
+else
+{
+    <div class="panel">
+        <ul class="rows">
+            @foreach (var season in names.Seasons)
+            {
+                <li @key="season.Id">
+                    <span class="grow">
+                        <strong>@season.Name</strong>
+                        @if (season.Id == names.CurrentSeasonId)
+                        {
+                            <span class="badge accent">Huidig</span>
+                        }
+                        <br /><span class="muted small">@Formats.Date(season.StartDate) tot @Formats.Date(season.EndDate)</span>
+                    </span>
+                    <button type="button" class="icon-button" title="Wijzigen of verwijderen" @onclick="() => Edit(season)"><Icon Name="edit" /></button>
+                </li>
+            }
+        </ul>
+    </div>
+}
+
+@if (deleting is not null)
+{
+    <ActionDialog Title="@($"Seizoen {deleting.Name} verwijderen?")" Label="Verwijderen" IsDanger Action="DeleteAsync" OnClose="() => deleting = null">
+        <p>Dit kan alleen zolang er geen leden in de groepen van dit seizoen zitten.</p>
+    </ActionDialog>
+}
+else if (input is not null)
+{
+    <Modal Title="@(editing is null ? "Nieuw seizoen" : $"Seizoen {editing.Name}")" OnClose="Close">
+        <InputForm Model="input" Save="SaveAsync" OnCancel="Close">
+            <ChildContent>
+                <Field Label="Naam" For="() => input.Name" Wide><TextInput @bind-Value="input.Name" autocomplete="off" /></Field>
+                <Field Label="Van" For="() => input.StartDate"><InputDate @bind-Value="input.StartDate" /></Field>
+                <Field Label="Tot en met" For="() => input.EndDate"><InputDate @bind-Value="input.EndDate" /></Field>
+                @if (editing is null && names.Seasons.Length > 0)
+                {
+                    <Field Label="Groepen overnemen van" For="() => input.CopyFromSeasonId" Hint="Trainers en leden komen mee, behalve wie gestopt is. Daarna pas je aan wie van groep verandert." Wide>
+                        <InputSelect @bind-Value="input.CopyFromSeasonId">
+                            <option value="">Niets overnemen</option>
+                            @foreach (var season in names.Seasons)
+                            {
+                                <option value="@season.Id">Seizoen @season.Name</option>
+                            }
+                        </InputSelect>
+                    </Field>
+                }
+            </ChildContent>
+            <ExtraButtons>
+                @if (editing is not null)
+                {
+                    <button type="button" class="quiet danger" @onclick="() => deleting = editing">Verwijderen</button>
+                }
+            </ExtraButtons>
+        </InputForm>
+    </Modal>
+}
+
+@code {
+    private Lookups? names;
+    private SeasonInput? input;
+    private SeasonItem? editing, deleting;
+
+    protected override async Task OnInitializedAsync() => names = await Lists.GetAsync();
+
+    /// <summary>The year after the last season, or the season we are in now.</summary>
+    private void Add()
+    {
+        var last = names!.Seasons.FirstOrDefault();
+        var start = last?.EndDate.AddDays(1) ?? new DateOnly(Today.Month >= 9 ? Today.Year : Today.Year - 1, 9, 1);
+        input = new() { Name = $"{start.Year}-{start.Year + 1}", StartDate = start, EndDate = start.AddYears(1).AddDays(-1), CopyFromSeasonId = last?.Id };
+    }
+
+    private void Edit(SeasonItem season) =>
+        (editing, input) = (season, new() { Name = season.Name, StartDate = season.StartDate, EndDate = season.EndDate });
+
+    private void Close() => (input, editing, deleting) = (null, null, null);
+
+    private async Task SaveAsync()
+    {
+        if (editing is null) await Api.PostAsync("/seasons", input);
+        else await Api.PutAsync($"/seasons/{editing.Id}", input!);
+        await ReloadAsync("Het seizoen is bewaard.");
+    }
+
+    private async Task DeleteAsync()
+    {
+        await Api.DeleteAsync($"/seasons/{deleting!.Id}");
+        await ReloadAsync("Het seizoen is verwijderd.");
+    }
+
+    private async Task ReloadAsync(string done)
+    {
+        Close();
+        Toasts.Done(done);
+        Lists.Clear();
+        names = await Lists.GetAsync();
+    }
+}

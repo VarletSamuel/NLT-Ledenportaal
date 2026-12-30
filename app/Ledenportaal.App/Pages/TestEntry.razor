@@ -1,0 +1,275 @@
+@page "/testen/nieuw"
+@inject Browser Browser
+
+<PageTitle>Testen invullen, NLT Ledenportaal</PageTitle>
+<NavigationLock ConfirmExternalNavigation="HasInput" OnBeforeInternalNavigation="ConfirmLeaveAsync" />
+
+<a class="back" href="testen">Alle testen</a>
+<div class="page-head"><h1>Testen invullen</h1></div>
+
+@if (names is null || members is null)
+{
+    <Loading />
+    return;
+}
+
+@if (wasRestored)
+{
+    <p class="message">Wat je nog niet bewaard had, staat er weer. <button type="button" class="link-button" @onclick="StartOver">Opnieuw beginnen</button></p>
+}
+
+<EditForm EditContext="context">
+    <DataAnnotationsValidator />
+    <div class="panel">
+        <div class="form">
+            <Field Label="Test" For="() => session.TestTypeCode">
+                <select @bind:get="session.TestTypeCode" @bind:set="ChooseTypeAsync">
+                    @foreach (var type in names.TestTypes)
+                    {
+                        <option value="@type.Code">@type.Name</option>
+                    }
+                </select>
+            </Field>
+            @if (session.TestTypeCode == TestTypeCodes.BikeFtp)
+            {
+                <ProtocolFields Result="shared" Names="names" />
+            }
+            <TestSessionFields Session="session" Names="names" />
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="filters">
+            @if (session.TestTypeCode != TestTypeCodes.RunLactate)
+            {
+                <label>
+                    Groep
+                    <select @bind:get="groupId" @bind:set="ChooseGroup">
+                        <option value="">Kies een groep</option>
+                        @foreach (var group in names.Groups)
+                        {
+                            <option value="@group.Id">@group.Name</option>
+                        }
+                    </select>
+                </label>
+            }
+            <label>
+                Lid toevoegen
+                <select @bind:get="0" @bind:set="AddMember">
+                    <option value="0">Kies een lid</option>
+                    @foreach (var member in members.Values.Where(m => session.Results.All(r => r.MemberId != m.Id) && (m.LeftOn is null || m.LeftOn >= Today)))
+                    {
+                        <option value="@member.Id">@member.LastName @member.FirstName</option>
+                    }
+                </select>
+            </label>
+        </div>
+
+        @if (session.Results.Count == 0)
+        {
+            <p class="muted">Kies @(session.TestTypeCode == TestTypeCodes.RunLactate ? "" : "een groep of ")een lid om te beginnen.</p>
+        }
+        else
+        {
+            <p class="muted small">
+                Wie niet meedeed, laat je leeg. @(session.TestTypeCode switch
+                {
+                    TestTypeCodes.RunLactate => "Vul per stap het tempo per kilometer in. Een tempo van 5:20 mag je typen als 520.",
+                    TestTypeCodes.BikeFtp => "",
+                    _ => "Een tijd van 12:15 mag je typen als 1215.",
+                })
+            </p>
+        }
+        @foreach (var result in session.Results)
+        {
+            var member = members[result.MemberId];
+            <div class="athlete" @key="result">
+                <div class="athlete-name">
+                    <strong>@member.Name</strong>
+                    <button type="button" class="icon-button" title="@member.FirstName weghalen uit de lijst" @onclick="() => Remove(result)"><Icon Name="close" /></button>
+                    @if (!member.HasConsent && session.TestTypeCode is TestTypeCodes.BikeFtp or TestTypeCodes.RunLactate)
+                    {
+                        <div class="muted small">Nog geen toestemming voor gezondheidsgegevens</div>
+                    }
+                </div>
+                <TestFields Type="@session.TestTypeCode" Result="result" />
+            </div>
+        }
+    </div>
+
+    @if (problem is not null)
+    {
+        <p class="message error lines" role="alert">@problem</p>
+    }
+    <div class="section-head">
+        <button type="button" disabled="@(session.Results.Count == 0)" @onclick="ReviewAsync">Nakijken en bewaren</button>
+    </div>
+</EditForm>
+
+@if (review is not null)
+{
+    <ActionDialog Title="@($"{names.TestTypeName(session.TestTypeCode)} van {Formats.Date(session.Date!.Value)}")" Label="Bewaren" Action="SaveAsync" OnClose="() => review = null">
+        <p>@session.Location, @session.Weather, met @names.Coaches.FirstOrDefault(c => c.Id == session.CoachId)?.Name.@(IsManager ? "" : " Een fout kun je nog 24 uur zelf verbeteren. Daarna kan alleen de hoofdtrainer dat.")</p>
+        <table class="table numbers">
+            <tbody>
+                @foreach (var test in review.Select(AsTest))
+                {
+                    <tr>
+                        <td>@test.MemberName</td>
+                        <td><strong>@TestText.Result(test)</strong><br /><span class="small lines">@string.Join("\n", TestText.Details(test, names))</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (session.Results.Where(r => r.IsEmpty(session.TestTypeCode)).Select(r => members[r.MemberId].Name).ToList() is { Count: > 0 } skipped)
+        {
+            <p class="muted small">Niet ingevuld: @string.Join(", ", skipped).</p>
+        }
+    </ActionDialog>
+}
+
+@code {
+    private const string DraftKey = "test-draft";
+    private sealed record Draft(string Page, TestSessionInput Session, TestResultInput Shared);
+
+    private Lookups? names;
+    private Dictionary<int, MemberListItem>? members;
+    private EditContext context = null!;
+    private TestSessionInput session = new();
+    private TestResultInput shared = new();  // only the FTP protocol, which is the same for everyone
+    private List<TestResultInput>? review;
+    private int? groupId;
+    private string? problem;
+    private bool wasRestored, isSaved;
+
+    [SupplyParameterFromQuery(Name = "groep")] public int? StartGroupId { get; set; }
+    [SupplyParameterFromQuery(Name = "lid")] public int? StartMemberId { get; set; }
+
+    private bool HasInput => !isSaved && session.Results.Any(r => !r.IsEmpty(session.TestTypeCode));
+
+    protected override async Task OnInitializedAsync()
+    {
+        Use(session, shared);
+        names = await Lists.GetAsync();
+        var list = await Api.GetAsync<MemberListItem[]>("/members");
+
+        // A phone sometimes reloads the page when you come back from another app.
+        if (await Browser.ReadDraftAsync<Draft>(DraftKey) is { } draft && draft.Page == Navigation.Uri && draft.Session.Results.All(r => list.Any(m => m.Id == r.MemberId)))
+        {
+            wasRestored = true;
+            Use(draft.Session, draft.Shared);
+        }
+        members = list.ToDictionary(m => m.Id);
+        if (!wasRestored) StartOver();
+    }
+
+    private void Use(TestSessionInput newSession, TestResultInput newShared)
+    {
+        (session, shared) = (newSession, newShared);
+        context = new(session);
+        context.OnFieldChanged += async (_, _) => await KeepDraftAsync();
+    }
+
+    private void StartOver()
+    {
+        wasRestored = false;
+        problem = null;
+        Use(new()
+        {
+            TestTypeCode = names!.TestTypes.FirstOrDefault()?.Code ?? "", Date = Today,
+            CoachId = names.Coaches.Any(c => c.Id == SignIn.Me?.Id) ? SignIn.Me!.Id : 0,
+        }, new() { FtpProtocolCode = FtpProtocolCodes.TwentyMinutes });
+        ChooseGroup(StartGroupId);
+        if (StartMemberId is { } id && members!.ContainsKey(id)) AddMember(id);
+    }
+
+    private async Task KeepDraftAsync()
+    {
+        if (HasInput) await Browser.WriteDraftAsync(DraftKey, new Draft(Navigation.Uri, session, shared));
+    }
+
+    // ---------------------------------------------------- who and which test
+
+    private async Task ChooseTypeAsync(string type)
+    {
+        if (HasInput && !await Browser.ConfirmAsync("Een andere test kiezen? Wat je al invulde, verdwijnt.")) return;
+        session.TestTypeCode = type;
+        session.Results = [.. session.Results.Select(r => NewResult(r.MemberId))];
+        problem = null;
+    }
+
+    private TestResultInput NewResult(int memberId) => new()
+    {
+        MemberId = memberId,
+        DurationS = session.TestTypeCode == TestTypeCodes.Swim20Min ? TestResultInput.SwimTimeS : null,
+        Steps = session.TestTypeCode == TestTypeCodes.RunLactate ? [new(), new(), new(), new(), new()] : [],
+    };
+
+    /// <summary>Replaces the list by this group, but keeps everyone who already has a result.</summary>
+    private void ChooseGroup(int? id)
+    {
+        groupId = id;
+        session.Results.RemoveAll(r => r.IsEmpty(session.TestTypeCode));
+        if (id is null) return;
+        session.Results.AddRange(members!.Values.Where(m => m.Groups.Any(g => g.Id == id) && session.Results.All(r => r.MemberId != m.Id)).ToList().Select(m => NewResult(m.Id)));
+    }
+
+    private void AddMember(int id)
+    {
+        if (id != 0) session.Results.Add(NewResult(id));
+    }
+
+    private async Task Remove(TestResultInput result)
+    {
+        if (!result.IsEmpty(session.TestTypeCode) && !await Browser.ConfirmAsync($"Het resultaat van {members![result.MemberId].FirstName} weghalen?")) return;
+        session.Results.Remove(result);
+    }
+
+    // --------------------------------------------------------- check and save
+
+    private async Task ReviewAsync()
+    {
+        problem = null;
+        if (!await context.ValidateAsync())
+        {
+            problem = "Kijk de velden na waar iets bij staat.";
+            return;
+        }
+        var filled = session.Results.Where(r => !r.IsEmpty(session.TestTypeCode)).Select(Complete).ToList();
+        var problems = filled.SelectMany(r => r.Problems(session.TestTypeCode).Select(p => $"{members![r.MemberId].Name}: {p}.")).ToList();
+        if (filled.Count == 0) problem = "Vul minstens één resultaat in.";
+        else if (problems.Count > 0) problem = string.Join("\n", problems);
+        else review = filled;
+    }
+
+    private TestResultInput Complete(TestResultInput r) => new()
+    {
+        MemberId = r.MemberId, DurationS = r.DurationS, DistanceM = r.DistanceM, FtpWatts = r.FtpWatts, WeightKg = r.WeightKg, AverageHeartRate = r.AverageHeartRate,
+        FtpProtocolCode = shared.FtpProtocolCode, FtpProtocolNote = shared.FtpProtocolNote, Notes = r.Notes, Steps = [.. r.Steps.Where(s => !s.IsEmpty)],
+    };
+
+    private TestItem AsTest(TestResultInput r) => new(
+        0, r.MemberId, members![r.MemberId].Name, session.TestTypeCode, session.Date!.Value, session.Location, session.CoachId, "", session.Weather, r.Notes,
+        r.DurationS, r.DistanceM, r.FtpWatts, r.FtpProtocolCode, r.FtpProtocolNote, r.WeightKg, r.AverageHeartRate,
+        [.. r.Steps.OrderByDescending(s => s.PaceSPerKm).Select(s => new LactateStep(s.PaceSPerKm!.Value, s.LactateMmol!.Value, s.HeartRate))]);
+
+    private async Task SaveAsync()
+    {
+        await Api.PostAsync("/tests", new TestSessionInput
+        {
+            TestTypeCode = session.TestTypeCode, Date = session.Date, Location = session.Location, CoachId = session.CoachId, Weather = session.Weather, Results = review!,
+        });
+        isSaved = true;
+        await Browser.RemoveDraftAsync(DraftKey);
+        Lists.Clear();  // a new location or type of weather is a suggestion next time
+        Toasts.Done(review!.Count == 1 ? "De test is bewaard." : $"{review.Count} testen zijn bewaard.");
+        Navigation.NavigateTo(StartMemberId is { } id ? $"leden/{id}/testen" : "testen");
+    }
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext leaving)
+    {
+        if (!HasInput) return;
+        if (await Browser.ConfirmAsync("Je testen zijn nog niet bewaard. Toch weggaan?")) await Browser.RemoveDraftAsync(DraftKey);
+        else leaving.PreventNavigation();
+    }
+}

@@ -1,0 +1,56 @@
+@page "/wedstrijden"
+
+<PageTitle>Wedstrijden, NLT Ledenportaal</PageTitle>
+<div class="page-head">
+    <h1>Wedstrijden</h1>
+    <button type="button" @onclick="() => isAdding = true"><Icon Name="plus" />Nieuwe wedstrijd</button>
+</div>
+
+@if (names is null || competitions is null)
+{
+    <Loading />
+    return;
+}
+
+@if (competitions.Length == 0)
+{
+    <p class="empty">Er zijn nog geen wedstrijden.</p>
+}
+else
+{
+    <div class="filters"><label class="grow">Zoek op naam of plaats<input type="search" @bind="search" @bind:event="oninput" autocomplete="off" /></label></div>
+    @foreach (var year in competitions.Where(c => SearchText.Matches($"{c.Name} {c.Location}", search)).GroupBy(c => SeasonOf(c.Date)))
+    {
+        <div class="section-head"><h2>@year.Key</h2></div>
+        <div class="panel rows">
+            @foreach (var competition in year)
+            {
+                <a href="wedstrijden/@competition.Id" @key="competition.Id">
+                    <SportBadge Code="@competition.SportCode" Name="" />
+                    <span class="grow"><strong>@competition.Name</strong><br /><span class="muted small">@Formats.Date(competition.Date), @competition.Location</span></span>
+                    <span class="muted nowrap">@(competition.ResultCount switch { 0 => "nog geen resultaten", 1 => "1 resultaat", var n => $"{n} resultaten" })</span>
+                </a>
+            }
+        </div>
+    }
+}
+
+@if (isAdding)
+{
+    <CompetitionDialog Names="names" OnClose="() => isAdding = false" OnSaved="@(id => Navigation.NavigateTo($"wedstrijden/{id}"))" />
+}
+
+@code {
+    private Lookups? names;
+    private CompetitionItem[]? competitions;
+    private bool isAdding;
+    private string search = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        names = await Lists.GetAsync();
+        competitions = await Api.GetAsync<CompetitionItem[]>("/competitions");
+    }
+
+    private string SeasonOf(DateOnly date) => names!.Seasons.FirstOrDefault(s => date >= s.StartDate && date <= s.EndDate) is { } season ? $"Seizoen {season.Name}" : date.Year.ToString(CultureInfo.InvariantCulture);
+}

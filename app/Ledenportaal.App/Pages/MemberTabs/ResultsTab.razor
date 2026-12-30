@@ -1,0 +1,24 @@
+@if (Member.Results.Length == 0)
+{
+    <p class="empty">Er zijn nog geen wedstrijden van @Member.FirstName. Kies of maak een <a href="wedstrijden">wedstrijd</a> om een resultaat toe te voegen.</p>
+}
+else
+{
+    <div class="panel"><ResultTable Results="Member.Results" OnEdit="r => editing = r" /></div>
+    <p class="muted small">Een resultaat toevoegen doe je bij de <a href="wedstrijden">wedstrijd</a> zelf.</p>
+}
+
+@if (editing is not null)
+{
+    <ResultDialog CompetitionId="editing.CompetitionId" CompetitionName="@editing.CompetitionName" SportCode="@editing.SportCode" Result="editing" OnClose="() => editing = null" OnSaved="SavedAsync" />
+}
+
+@code {
+    private ResultItem? editing;
+
+    private async Task SavedAsync()
+    {
+        editing = null;
+        await OnChanged.InvokeAsync();
+    }
+}

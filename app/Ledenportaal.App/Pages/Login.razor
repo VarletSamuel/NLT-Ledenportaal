@@ -1,0 +1,156 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@layout LoginLayout
+
+<PageTitle>Inloggen, NLT Ledenportaal</PageTitle>
+
+<div class="panel">
+    @switch (step)
+    {
+        case Step.Password:
+            <h1>Inloggen</h1>
+            @if (SignIn.Problem is { } problem)
+            {
+                <p class="message error" role="alert">@problem</p>
+            }
+            <InputForm Model="login" Label="Inloggen" Save="LoginAsync">
+                <Field Label="E-mailadres" For="() => login.Email" Wide>
+                    <InputText @ref="emailField" @bind-Value="login.Email" type="email" autocomplete="username" autocapitalize="none" />
+                </Field>
+                <Field Label="Wachtwoord" For="() => login.Password" Hint="Vergeten? Vraag een nieuw wachtwoord aan de beheerder." Wide>
+                    <InputText @bind-Value="login.Password" type="password" autocomplete="current-password" />
+                </Field>
+            </InputForm>
+            break;
+
+        case Step.Code:
+            <h1>Code van je telefoon</h1>
+            <InputForm Model="code" Label="Verder" Save="CheckCodeAsync">
+                <Field Label="Code uit je authenticator-app" For="() => code.Code" Wide>
+                    <InputText @bind-Value="code.Code" inputmode="numeric" autocomplete="one-time-code" />
+                </Field>
+                <label class="check wide"><InputCheckbox @bind-Value="code.RememberDevice" />Vraag op dit toestel 30 dagen geen code meer. Doe dit niet op een gedeelde computer.</label>
+            </InputForm>
+            <p><button type="button" class="link-button" @onclick="() => GoTo(Step.RecoveryCode)">Ik heb mijn telefoon niet bij</button></p>
+            break;
+
+        case Step.RecoveryCode:
+            <h1>Herstelcode</h1>
+            <InputForm Model="code" Label="Verder" Save="UseRecoveryCodeAsync">
+                <Field Label="Een van je herstelcodes" For="() => code.Code" Hint="Geen codes meer? Vraag de beheerder om het inloggen in twee stappen opnieuw in te stellen." Wide>
+                    <InputText @bind-Value="code.Code" autocomplete="off" autocapitalize="none" />
+                </Field>
+            </InputForm>
+            <p><button type="button" class="link-button" @onclick="() => GoTo(Step.Code)">Toch een code van mijn telefoon</button></p>
+            break;
+
+        case Step.Setup when setup is not null:
+            <h1>Inloggen in twee stappen</h1>
+            <p>Jij kunt gegevens van alle leden zien. Daarom vraagt het portaal naast je wachtwoord ook een code van je telefoon.</p>
+            <ol class="steps-list">
+                <li><div>Neem een authenticator-app, zoals Microsoft Authenticator, Google Authenticator of Wachtwoorden op je iPhone.</div></li>
+                <li>
+                    <div>
+                        Scan deze code met die app.
+                        <img class="qr" src="@($"data:image/svg+xml;base64,{Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(setup.QrCodeSvg))}")" alt="QR-code voor je authenticator-app" />
+                        <p class="small">Zit je op je telefoon? <a href="@setup.Link">Open de app</a> of typ deze sleutel over:</p>
+                        <span class="secret small">@setup.Key</span>
+                    </div>
+                </li>
+                <li><div>Vul de code van 6 cijfers in die de app toont.</div></li>
+            </ol>
+            <InputForm Model="code" Label="Bevestigen" Save="ConfirmSetupAsync">
+                <Field Label="Code" For="() => code.Code" Wide>
+                    <InputText @bind-Value="code.Code" inputmode="numeric" autocomplete="one-time-code" />
+                </Field>
+            </InputForm>
+            break;
+
+        case Step.RecoveryCodes:
+            <h1>Bewaar je herstelcodes</h1>
+            <RecoveryCodeList Codes="recoveryCodes" />
+            <button type="button" @onclick="FinishAsync">Ik heb ze bewaard</button>
+            break;
+
+        case Step.NewPassword:
+            <h1>Kies je eigen wachtwoord</h1>
+            <p>Je bent ingelogd met een tijdelijk wachtwoord.</p>
+            <ChangePasswordForm Current="@(login.Password.Length > 0 ? login.Password : null)" OnChanged="FinishAsync" />
+            break;
+    }
+</div>
+
+@code {
+    private enum Step { Password, Code, RecoveryCode, Setup, RecoveryCodes, NewPassword }
+
+    private readonly LoginInput login = new();
+    private InputText? emailField;
+    private Step step;
+    private CodeInput code = new();
+    private TwoFactorSetup? setup;
+    private string[] recoveryCodes = [];
+
+    /// <summary>The page someone wanted to see before they had to log in.</summary>
+    [SupplyParameterFromQuery(Name = "terug")] public string? ReturnTo { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (SignIn.Me is { MustChangePassword: true }) step = Step.NewPassword;
+        else if (SignIn.Me is not null) Leave();
+    }
+
+    // Not with the autofocus attribute: Safari sometimes only acts on that when you are already typing in the next field.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && emailField?.Element is { } element) await element.FocusAsync();
+    }
+
+    private void GoTo(Step next) => (step, code) = (next, new());
+
+    private async Task LoginAsync()
+    {
+        var result = await Api.PostAsync<LoginResult>("/auth/login", login);
+        switch (result.Step)
+        {
+            case LoginStep.TwoFactorCode:
+                GoTo(Step.Code);
+                break;
+            case LoginStep.TwoFactorSetup:
+                setup = await Api.PostAsync<TwoFactorSetup>("/auth/two-factor/setup");
+                GoTo(Step.Setup);
+                break;
+            default:
+                await FinishAsync();
+                break;
+        }
+    }
+
+    private async Task CheckCodeAsync()
+    {
+        await Api.PostAsync("/auth/two-factor", code);
+        await FinishAsync();
+    }
+
+    private async Task UseRecoveryCodeAsync()
+    {
+        await Api.PostAsync("/auth/recovery-code", code);
+        await FinishAsync();
+    }
+
+    private async Task ConfirmSetupAsync()
+    {
+        recoveryCodes = (await Api.PostAsync<RecoveryCodes>("/auth/two-factor/confirm", code)).Codes;
+        GoTo(Step.RecoveryCodes);
+    }
+
+    private async Task FinishAsync()
+    {
+        await SignIn.RefreshAsync();
+        if (SignIn.Me is { MustChangePassword: true }) GoTo(Step.NewPassword);
+        else if (SignIn.Me is not null) Leave();
+    }
+
+    // Only to a page of the portal itself: the address could come from a link in a mail.
+    private void Leave() =>
+        Navigation.NavigateTo(Uri.IsWellFormedUriString(ReturnTo, UriKind.Relative) ? ReturnTo!.TrimStart('/') : "", replace: true);
+}

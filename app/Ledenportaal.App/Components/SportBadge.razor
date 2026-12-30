@@ -1,0 +1,6 @@
+<span class="sport @(Code ?? "other")">@Name</span>
+
+@code {
+    [Parameter, EditorRequired] public string? Code { get; set; }
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+}

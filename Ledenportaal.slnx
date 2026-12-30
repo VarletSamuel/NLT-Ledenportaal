@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/api/">
+    <Project Path="api/Ledenportaal.Api/Ledenportaal.Api.csproj" />
+    <Project Path="api/Ledenportaal.Shared/Ledenportaal.Shared.csproj" />
+    <Project Path="api/Ledenportaal.Tests/Ledenportaal.Tests.csproj" />
+  </Folder>
+  <Folder Name="/app/">
+    <Project Path="app/Ledenportaal.App/Ledenportaal.App.csproj" />
+  </Folder>
+</Solution>

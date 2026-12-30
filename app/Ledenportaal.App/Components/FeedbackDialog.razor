@@ -1,0 +1,51 @@
+@inject ApiClient Api
+@inject Toasts Toasts
+@inject SignInState SignIn
+
+@* Changes feedback. The head coach and admins can also delete it; the name of the author stays with it. *@
+@if (isDeleting)
+{
+    <ActionDialog Title="Feedback verwijderen?" Label="Verwijderen" IsDanger Action="DeleteAsync" OnClose="OnClose">
+        <p>Van @Item.AuthorName op @Formats.Date(Item.Date).</p>
+    </ActionDialog>
+}
+else
+{
+    <Modal Title="@($"Feedback van {Item.AuthorName}")" OnClose="OnClose" Wide>
+        <InputForm Model="input" Save="SaveAsync" OnCancel="OnClose">
+            <ChildContent><FeedbackFields Input="input" Names="Names" Author="@Item.AuthorName" /></ChildContent>
+            <ExtraButtons>
+                @if (SignIn.Me is { IsManager: true })
+                {
+                    <button type="button" class="quiet danger" @onclick="() => isDeleting = true">Verwijderen</button>
+                }
+            </ExtraButtons>
+        </InputForm>
+    </Modal>
+}
+
+@code {
+    private FeedbackInput input = new();
+    private bool isDeleting;
+
+    [Parameter, EditorRequired] public FeedbackItem Item { get; set; } = null!;
+    [Parameter, EditorRequired] public Lookups Names { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnSaved { get; set; }
+
+    protected override void OnInitialized() => input = new() { Date = Item.Date, SportCode = Item.SportCode, Visibility = Item.Visibility, Body = Item.Body };
+
+    private async Task SaveAsync()
+    {
+        await Api.PutAsync($"/feedback/{Item.Id}", input);
+        Toasts.Done("De feedback is gewijzigd.");
+        await OnSaved.InvokeAsync();
+    }
+
+    private async Task DeleteAsync()
+    {
+        await Api.DeleteAsync($"/feedback/{Item.Id}");
+        Toasts.Done("De feedback is verwijderd.");
+        await OnSaved.InvokeAsync();
+    }
+}

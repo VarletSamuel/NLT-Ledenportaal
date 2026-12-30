@@ -1,0 +1,122 @@
+@inject ApiClient Api
+@inject Toasts Toasts
+@inject SignInState SignIn
+
+@* Adds a result to a competition, or changes one. *@
+@if (isDeleting)
+{
+    <ActionDialog Title="Resultaat verwijderen?" Label="Verwijderen" IsDanger Action="DeleteAsync" OnClose="OnClose">
+        <p>@Result!.MemberName op @CompetitionName.</p>
+    </ActionDialog>
+}
+else
+{
+    <Modal Title="@(Result is null ? $"Resultaat op {CompetitionName}" : $"{Result.MemberName} op {CompetitionName}")" OnClose="OnClose" Wide>
+        <InputForm Model="input" Save="SaveAsync" SecondLabel="Bewaren en volgende" SecondSave="Result is null ? EventCallback.Factory.Create(this, SaveAndNextAsync) : default" OnCancel="OnClose">
+            <ChildContent>
+                @if (Result is null)
+                {
+                    <Field Label="Lid" For="() => input.MemberId">
+                        <InputSelect @bind-Value="input.MemberId">
+                            <option value="0">Kies een lid</option>
+                            @foreach (var member in Members)
+                            {
+                                <option value="@member.Id">@member.LastName @member.FirstName</option>
+                            }
+                        </InputSelect>
+                    </Field>
+                }
+                <Field Label="Onderdeel of afstand" For="() => input.Event" Hint="Bijvoorbeeld Sprint, 100 m vrije slag of 5 km." Optional><TextInput @bind-Value="input.Event" autocomplete="off" /></Field>
+                <Field Label="Categorie" For="() => input.Category" Optional><TextInput @bind-Value="input.Category" autocomplete="off" /></Field>
+                <Field Label="Status" For="() => input.Status">
+                    <InputSelect @bind-Value="input.Status">
+                        @foreach (var status in ResultStatus.All)
+                        {
+                            <option value="@status">@ResultStatus.Label(status)</option>
+                        }
+                    </InputSelect>
+                </Field>
+                <Field Label="Totale tijd" For="() => input.TotalS" Hint="Typ 1:02:03, of kort 10203." Optional><DurationInput @bind-Value="input.TotalS" /></Field>
+                <Field Label="Plaats algemeen" For="() => input.OverallRank" Optional><WholeNumberInput @bind-Value="input.OverallRank" /></Field>
+                <Field Label="Plaats in categorie" For="() => input.CategoryRank" Optional><WholeNumberInput @bind-Value="input.CategoryRank" /></Field>
+                @if (SportCode is "triathlon" or "duathlon" or "aquathlon" or "other" || HasSplits)
+                {
+                    <fieldset>
+                        <legend>Tussentijden <span class="optional">niet verplicht</span></legend>
+                        <div class="test-fields">
+                            <label>Zwemmen<DurationInput @bind-Value="input.SwimS" /></label>
+                            <label>Wissel 1<DurationInput @bind-Value="input.T1S" /></label>
+                            <label>Fietsen<DurationInput @bind-Value="input.BikeS" /></label>
+                            <label>Wissel 2<DurationInput @bind-Value="input.T2S" /></label>
+                            <label>Lopen<DurationInput @bind-Value="input.RunS" /></label>
+                        </div>
+                        <ObjectErrors Model="input" Only="@(["SwimS", "T1S", "BikeS", "T2S", "RunS"])" />
+                    </fieldset>
+                }
+                <Field Label="Opmerking" For="() => input.Notes" Hint="Geen medische informatie, zoals blessures." Optional Wide><TextInput @bind-Value="input.Notes" autocomplete="off" /></Field>
+            </ChildContent>
+            <ExtraButtons>
+                @if (Result is not null && SignIn.Me is { IsManager: true })
+                {
+                    <button type="button" class="quiet danger" @onclick="() => isDeleting = true">Verwijderen</button>
+                }
+            </ExtraButtons>
+        </InputForm>
+    </Modal>
+}
+
+@code {
+    private ResultInput input = new();
+    private bool isDeleting;
+
+    [Parameter, EditorRequired] public int CompetitionId { get; set; }
+    [Parameter, EditorRequired] public string CompetitionName { get; set; } = "";
+    [Parameter, EditorRequired] public string SportCode { get; set; } = "";
+
+    /// <summary>The result to change; without one, a new result is added.</summary>
+    [Parameter] public ResultItem? Result { get; set; }
+    [Parameter] public MemberListItem[] Members { get; set; } = [];
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+
+    /// <summary>True when the window can close.</summary>
+    [Parameter, EditorRequired] public EventCallback<bool> OnSaved { get; set; }
+
+    private bool HasSplits => Result is { } r && (r.SwimS ?? r.T1S ?? r.BikeS ?? r.T2S ?? r.RunS) is not null;
+
+    protected override void OnInitialized()
+    {
+        if (Result is not { } r) return;
+        input = new()
+        {
+            MemberId = r.MemberId, Event = r.Event, Category = r.Category, Status = r.Status, TotalS = r.TotalS, SwimS = r.SwimS, T1S = r.T1S,
+            BikeS = r.BikeS, T2S = r.T2S, RunS = r.RunS, OverallRank = r.OverallRank, CategoryRank = r.CategoryRank, Notes = r.Notes,
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        await SendAsync();
+        await OnSaved.InvokeAsync(true);
+    }
+
+    private async Task SaveAndNextAsync()
+    {
+        await SendAsync();
+        input = new() { Event = input.Event, Category = input.Category };  // the next one is often in the same race
+        await OnSaved.InvokeAsync(false);
+    }
+
+    private async Task SendAsync()
+    {
+        if (Result is null) await Api.PostAsync($"/competitions/{CompetitionId}/results", input);
+        else await Api.PutAsync($"/results/{Result.Id}", input);
+        Toasts.Done("Het resultaat is bewaard.");
+    }
+
+    private async Task DeleteAsync()
+    {
+        await Api.DeleteAsync($"/results/{Result!.Id}");
+        Toasts.Done("Het resultaat is verwijderd.");
+        await OnSaved.InvokeAsync(true);
+    }
+}

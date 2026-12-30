@@ -1,0 +1,46 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject SignInState SignIn
+@inject NavigationManager Navigation
+
+<header class="top">
+    <a href="" class="brand">
+        <img src="images/nlt-logo.png" alt="No Limit Team" width="64" height="40" />
+        <span>Ledenportaal</span>
+    </a>
+    <nav class="main-nav" aria-label="Hoofdmenu">
+        <NavLink href="" Match="NavLinkMatch.All"><Icon Name="home" />Start</NavLink>
+        <NavLink href="leden"><Icon Name="people" />Leden</NavLink>
+        <NavLink href="testen"><Icon Name="stopwatch" />Testen</NavLink>
+        <NavLink href="wedstrijden"><Icon Name="trophy" />Wedstrijden</NavLink>
+        @if (SignIn.Me is { IsManager: true })
+        {
+            <NavLink href="rapporten" class="wide-only"><Icon Name="report" />Rapporten</NavLink>
+            <NavLink href="beheer"><Icon Name="settings" />Beheer</NavLink>
+        }
+    </nav>
+    <NavLink href="account" class="account" title="Mijn account"><Icon Name="person" /><span>@SignIn.Me?.Name</span></NavLink>
+</header>
+
+<main>
+    <ErrorBoundary @ref="boundary">
+        <ChildContent>@Body</ChildContent>
+        <ErrorContent Context="error">
+            <h1>Dat lukte niet</h1>
+            <p class="message error" role="alert">@(error is ApiException ? error.Message : "Er ging iets mis in de app. Laad de pagina opnieuw.")</p>
+            <button type="button" @onclick="() => boundary?.Recover()">Opnieuw proberen</button>
+        </ErrorContent>
+    </ErrorBoundary>
+</main>
+
+<ToastArea />
+
+@code {
+    private ErrorBoundary? boundary;
+
+    protected override void OnInitialized() => Navigation.LocationChanged += ClearError;
+    public void Dispose() => Navigation.LocationChanged -= ClearError;
+
+    // An error on one page shouldn't stay when going to another one.
+    private void ClearError(object? sender, LocationChangedEventArgs e) => boundary?.Recover();
+}

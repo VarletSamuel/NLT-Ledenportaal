@@ -1,0 +1,11 @@
+# What isn't needed to build the images. Keeps passwords in .env out of them too.
+.git
+.env
+.vs
+.vscode
+docs
+backups
+**/bin
+**/obj
+**/.DS_Store
+api/Ledenportaal.Tests

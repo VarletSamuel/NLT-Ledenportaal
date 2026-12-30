@@ -1,0 +1,87 @@
+@inject ApiClient Api
+@inject Browser Browser
+@inject Toasts Toasts
+@inject SignInState SignIn
+
+@* From a finished report to a mail. A web page can fill in a mail but can't attach a file to it, so that stays one step by hand. *@
+<ol class="steps-list">
+    <li>
+        <div>
+            <p>De PDF staat bij je downloads.</p>
+            <a class="button quiet" href="@Url" download="@FileName"><Icon Name="download" />PDF nog eens downloaden</a>
+        </div>
+    </li>
+    <li>
+        <div>
+            @if (Recipients.Length == 0)
+            {
+                <p>Er zijn geen adressen gekozen, dus vul ze zelf in.</p>
+            }
+            else
+            {
+                <p>De mail staat klaar voor @string.Join(" en ", Recipients).</p>
+            }
+            <button type="button" class="quiet" @onclick="OpenMailAsync"><Icon Name="mail" />Mail openen</button>
+            <p class="small muted">
+                Opent er niets? Kopieer dan
+                @if (Recipients.Length > 0)
+                {
+                    <button type="button" class="link-button" @onclick="() => CopyAsync(string.Join(Separator, Recipients))">de adressen</button>
+                    <text> en </text>
+                }
+                <button type="button" class="link-button" @onclick="CopyTextAsync">de tekst</button> naar een nieuwe mail.
+            </p>
+        </div>
+    </li>
+    <li><div>Voeg de PDF toe als bijlage en verstuur de mail.</div></li>
+</ol>
+@if (canShare)
+{
+    <p>
+        Op je telefoon gaat het ook met <button type="button" class="link-button" @onclick="ShareAsync">Delen</button>: dan zit de PDF er al in, maar vul je de adressen zelf in.
+    </p>
+}
+
+@code {
+    private const string Separator = "; ";
+    private bool canShare;
+    private MailTemplate? template;
+
+    [Parameter, EditorRequired] public int ReportId { get; set; }
+    [Parameter, EditorRequired] public string FileName { get; set; } = "";
+    [Parameter, EditorRequired] public MemberDossier Member { get; set; } = null!;
+    [Parameter, EditorRequired] public string Period { get; set; } = "";
+    [Parameter, EditorRequired] public string[] Recipients { get; set; } = [];
+
+    /// <summary>Downloads the PDF and opens the mail right away, for a report that was just made.</summary>
+    [Parameter] public bool StartNow { get; set; }
+
+    private string Url => $"api/reports/{ReportId}/pdf";
+
+    protected override async Task OnInitializedAsync()
+    {
+        canShare = await Browser.CanShareFilesAsync();
+        template = await Api.GetAsync<MailTemplate>("/reports/mail-template");
+        if (!StartNow) return;
+        await Browser.DownloadAsync(Url, FileName);
+        await OpenMailAsync();
+    }
+
+    private string Fill(string text) => text
+        .Replace("{voornaam}", Member.FirstName).Replace("{naam}", Member.Name).Replace("{periode}", Period).Replace("{afzender}", SignIn.Me?.Name);
+
+    private async Task OpenMailAsync()
+    {
+        if (template is not null) await Browser.OpenMailAsync(Recipients, Fill(template.Subject), Fill(template.Body));
+    }
+
+    private Task CopyTextAsync() => CopyAsync(template is null ? "" : Fill(template.Body));
+
+    private async Task CopyAsync(string text)
+    {
+        if (await Browser.CopyAsync(text)) Toasts.Done("Gekopieerd.");
+        else Toasts.Error("Kopiëren lukt niet in deze browser.");
+    }
+
+    private async Task ShareAsync() => await Browser.ShareFileAsync(Url, FileName, template is null ? FileName : Fill(template.Subject));
+}

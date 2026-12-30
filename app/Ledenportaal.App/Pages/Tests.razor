@@ -1,0 +1,116 @@
+@page "/testen"
+
+<PageTitle>Testen, NLT Ledenportaal</PageTitle>
+<div class="page-head">
+    <h1>Testen</h1>
+    <a class="button" href="@($"testen/nieuw{(groupId is null ? "" : $"?groep={groupId}")}")"><Icon Name="plus" />Testen invullen</a>
+</div>
+
+@if (names is null)
+{
+    <Loading />
+    return;
+}
+
+<div class="filters">
+    @if (names.Seasons.Length > 0)
+    {
+        <label>
+            Seizoen
+            <select @bind="seasonId" @bind:after="LoadAsync">
+                @foreach (var season in names.Seasons)
+                {
+                    <option value="@season.Id">@season.Name</option>
+                }
+            </select>
+        </label>
+    }
+    <label>
+        Test
+        <select @bind="type" @bind:after="LoadAsync">
+            <option value="">Alle testen</option>
+            @foreach (var item in names.TestTypes)
+            {
+                <option value="@item.Code">@item.Name</option>
+            }
+        </select>
+    </label>
+    <label>
+        Groep nu
+        <select @bind="groupId" @bind:after="LoadAsync">
+            <option value="">Alle groepen</option>
+            @foreach (var group in names.Groups)
+            {
+                <option value="@group.Id">@group.Name</option>
+            }
+        </select>
+    </label>
+</div>
+
+@if (days is null)
+{
+    <Loading />
+}
+else if (days.Count == 0)
+{
+    <p class="empty">Geen testen gevonden.</p>
+}
+else
+{
+    @foreach (var day in days.Take(shown))
+    {
+        <section class="panel" @key="day.Key">
+            <h2><SportBadge Code="@names.SportOfTest(day.Key.TestTypeCode)" Name="@names.TestTypeName(day.Key.TestTypeCode)" /></h2>
+            <p class="muted">@Formats.Date(day.Key.Date), @day.Key.Location, @day.Key.Weather, met @day.Key.CoachName</p>
+            <TestTable Tests="day" Names="names" ShowMember OnEdit="t => editing = t" />
+        </section>
+    }
+    @if (days.Count > shown)
+    {
+        <div class="section-head"><button type="button" class="quiet" @onclick="() => shown += PageSize">Toon meer testdagen</button></div>
+    }
+}
+
+@if (editing is not null)
+{
+    <TestDialog Test="editing" Names="names" OnClose="() => editing = null" OnSaved="SavedAsync" />
+}
+
+@code {
+    private const int PageSize = 8;
+
+    /// <summary>What everyone on a test day has in common.</summary>
+    private sealed record TestDay(string TestTypeCode, DateOnly Date, string Location, string Weather, string CoachName);
+
+    private Lookups? names;
+    private List<IGrouping<TestDay, TestItem>>? days;
+    private TestItem? editing;
+    private int? groupId;
+    private int seasonId, shown = PageSize;
+    private string type = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        names = await Lists.GetAsync();
+        seasonId = names.CurrentSeasonId ?? names.Seasons.FirstOrDefault()?.Id ?? 0;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        // Before there is a season, everything is shown.
+        var season = names!.Seasons.FirstOrDefault(s => s.Id == seasonId);
+        var (from, to) = season is null ? (new DateOnly(1900, 1, 1), Today.AddDays(1)) : (season.StartDate, season.EndDate);
+        days = null;
+        shown = PageSize;
+        var tests = await Api.GetAsync<TestItem[]>($"/tests?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}{(type.Length == 0 ? "" : $"&type={type}")}{(groupId is null ? "" : $"&groupId={groupId}")}");
+        days = [.. tests.GroupBy(t => new TestDay(t.TestTypeCode, t.Date, t.Location, t.Weather, t.CoachName))];
+    }
+
+    private async Task SavedAsync()
+    {
+        editing = null;
+        Lists.Clear();
+        await LoadAsync();
+    }
+}

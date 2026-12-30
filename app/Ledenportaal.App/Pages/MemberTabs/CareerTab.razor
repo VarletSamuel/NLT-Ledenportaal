@@ -1,0 +1,130 @@
+<p>
+    Lid sinds @Formats.Date(Member.JoinedOn), toen @Formats.Age(Member.BirthDate, Member.JoinedOn) jaar oud.
+    @if (IsManager && Member.LeftOn is null && Names.CurrentSeason is not null)
+    {
+        <button type="button" class="link-button" @onclick="() => isAdding = true">In een groep zetten</button>
+    }
+</p>
+
+@if (Periods.Count == 0)
+{
+    <p class="empty">Er is nog niets ingevuld over dit lid.</p>
+}
+else
+{
+    <ol class="career">
+        @foreach (var period in Periods)
+        {
+            <li @key="period.Title">
+                <div class="season">
+                    <h2>@period.Title</h2>
+                    @if (period.Age is { } age)
+                    {
+                        <span class="muted">@age jaar</span>
+                    }
+                </div>
+                @foreach (var membership in period.Memberships)
+                {
+                    <p>
+                        <strong>@membership.GroupName</strong>@(membership.Coaches.Length > 0 ? $", met {string.Join(" en ", membership.Coaches)}" : "")@Dates(membership, period)
+                        @if (IsManager)
+                        {
+                            <button type="button" class="icon-button edit" title="Periode in deze groep wijzigen" @onclick="() => editing = membership"><Icon Name="edit" /></button>
+                        }
+                    </p>
+                }
+                @foreach (var step in period.Steps)
+                {
+                    <p>Traject: @Names.StageName(step.StageCode), @Names.DecisionName(step.DecisionCode).ToLowerInvariant() op @Formats.Date(step.Date)</p>
+                }
+                <div class="figures">
+                    @foreach (var test in period.Tests)
+                    {
+                        <a href="leden/@Member.Id/testen" title="@Names.TestTypeName(test.TestTypeCode) van @Formats.Date(test.Date)"><SportBadge Code="@Names.SportOfTest(test.TestTypeCode)" Name="@TestText.Result(test)" /></a>
+                    }
+                    @if (period.Competitions > 0)
+                    {
+                        <a href="leden/@Member.Id/wedstrijden">@period.Competitions @(period.Competitions == 1 ? "wedstrijd" : "wedstrijden")</a>
+                    }
+                </div>
+            </li>
+        }
+    </ol>
+}
+
+@if (editing is not null)
+{
+    <MembershipDialog Id="editing.Id" GroupName="@editing.GroupName" MemberName="@Member.Name" StartDate="editing.StartDate" EndDate="editing.EndDate" OnClose="() => editing = null" OnSaved="SavedAsync" />
+}
+@if (isAdding)
+{
+    <Modal Title="In een groep zetten" OnClose="() => isAdding = false">
+        <InputForm Model="adding" Save="AddAsync" OnCancel="() => isAdding = false">
+            <Field Label="Groep" For="() => groupId" Wide>
+                <InputSelect @bind-Value="groupId">
+                    @foreach (var group in Names.Groups)
+                    {
+                        <option value="@group.Id">@group.Name</option>
+                    }
+                </InputSelect>
+            </Field>
+            <Field Label="Vanaf" For="() => adding.StartDate" Wide><InputDate @bind-Value="adding.StartDate" /></Field>
+            <label class="check wide"><InputCheckbox @bind-Value="adding.EndOtherGroups" />Stop de andere groepen van dit lid op de dag ervoor</label>
+        </InputForm>
+    </Modal>
+}
+
+@code {
+    private sealed record Period(string Title, DateOnly Start, DateOnly End, int? Age, List<MembershipItem> Memberships, List<TrajectoryItem> Steps, List<TestItem> Tests, int Competitions);
+
+    private List<Period> Periods { get; set; } = [];
+    private MembershipItem? editing;
+    private bool isAdding;
+    private int groupId;
+    private GroupMembersInput adding = new();
+
+    protected override void OnParametersSet()
+    {
+        var seasons = Names.Seasons.Select(s => Create(s.Name, s.StartDate, s.EndDate, s.Id)).ToList();
+        // Results from before the first season in the portal, or from between two seasons.
+        bool Outside(DateOnly date) => !Names.Seasons.Any(s => date >= s.StartDate && date <= s.EndDate);
+        var rest = new Period("Buiten een seizoen", default, default, null, [], [.. Member.Trajectory.Where(t => Outside(t.Date))],
+            LastPerType(Member.Tests.Where(t => Outside(t.Date))), Member.Results.Count(r => Outside(r.Date)));
+        Periods = [.. seasons.Append(rest).Where(p => p.Memberships.Count + p.Steps.Count + p.Tests.Count + p.Competitions > 0)];
+
+        groupId = Names.Groups.FirstOrDefault()?.Id ?? 0;
+        adding = new() { SeasonId = Names.CurrentSeasonId ?? 0, StartDate = Today, MemberIds = [Member.Id], EndOtherGroups = true };
+    }
+
+    private Period Create(string title, DateOnly start, DateOnly end, int seasonId)
+    {
+        bool Within(DateOnly date) => date >= start && date <= end;
+        return new(title, start, end, Formats.Age(Member.BirthDate, start), [.. Member.Memberships.Where(m => m.SeasonId == seasonId)],
+            [.. Member.Trajectory.Where(t => Within(t.Date))], LastPerType(Member.Tests.Where(t => Within(t.Date))), Member.Results.Count(r => Within(r.Date)));
+    }
+
+    private List<TestItem> LastPerType(IEnumerable<TestItem> tests) =>
+        [.. Names.TestTypes.Select(type => tests.FirstOrDefault(t => t.TestTypeCode == type.Code && Metrics.Headline(t) is not null)).OfType<TestItem>()];
+
+    private static string Dates(MembershipItem m, Period period) => (m.StartDate > period.Start, m.LastDay < period.End) switch
+    {
+        (true, true) => $", van {Formats.Date(m.StartDate)} tot {Formats.Date(m.LastDay)}",
+        (true, false) => $", vanaf {Formats.Date(m.StartDate)}",
+        (false, true) => $", tot {Formats.Date(m.LastDay)}",
+        _ => "",
+    };
+
+    private async Task AddAsync()
+    {
+        await Api.PostAsync($"/groups/{groupId}/members", adding);
+        isAdding = false;
+        await SavedAsync();
+    }
+
+    private async Task SavedAsync()
+    {
+        editing = null;
+        Toasts.Done("Bewaard.");
+        await OnChanged.InvokeAsync();
+    }
+}

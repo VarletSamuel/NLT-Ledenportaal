@@ -1,0 +1,58 @@
+@* Results of competitions: all those of one member, or everyone at one competition. *@
+<table class="table stack numbers">
+    <thead>
+        <tr>
+            @if (ShowMember)
+            {
+                <th>Lid</th>
+            }
+            else
+            {
+                <th>Wedstrijd</th>
+                <th>Datum</th>
+            }
+            <th>Onderdeel</th>
+            <th>Tijd</th>
+            <th>Tussentijden</th>
+            <th>Plaats</th>
+            <th>Opmerking</th>
+            @if (Results.Any(i => i.CanEdit))
+            {
+                <th aria-label="Acties"></th>
+            }
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var result in Results)
+        {
+            <tr @key="result.Id">
+                @if (ShowMember)
+                {
+                    <td class="title"><a href="leden/@result.MemberId/wedstrijden">@result.MemberName</a></td>
+                }
+                else
+                {
+                    <td class="title"><a href="wedstrijden/@result.CompetitionId"><SportBadge Code="@result.SportCode" Name="@result.CompetitionName" /></a></td>
+                    <td data-label="Datum" class="nowrap">@Formats.Date(result.Date)</td>
+                }
+                <td data-label="Onderdeel">@result.Event</td>
+                <td data-label="Tijd" class="nowrap"><strong>@ResultText.Time(result)</strong></td>
+                <td data-label="Tussentijden" class="small"><span class="lines">@ResultText.Splits(result)</span></td>
+                <td data-label="Plaats" class="small"><span class="lines">@ResultText.Rank(result)</span></td>
+                <td data-label="Opmerking" class="small">@result.Notes</td>
+                @if (result.CanEdit)
+                {
+                    <td class="actions"><button type="button" class="icon-button" title="Wijzigen" @onclick="() => OnEdit.InvokeAsync(result)"><Icon Name="edit" /></button></td>
+                }
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<ResultItem> Results { get; set; } = [];
+    [Parameter] public bool ShowMember { get; set; }
+
+    /// <summary>For the items that this person may change.</summary>
+    [Parameter] public EventCallback<ResultItem> OnEdit { get; set; }
+}

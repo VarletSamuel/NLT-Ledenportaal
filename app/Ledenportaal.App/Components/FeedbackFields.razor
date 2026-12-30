@@ -1,0 +1,36 @@
+<Field Label="Wat viel je op?" For="() => Input.Body" Hint="Schrijf hier geen medische informatie, zoals blessures of diagnoses." Wide>
+    <InputTextArea @bind-Value="Input.Body" />
+</Field>
+<Field Label="Wie mag dit zien?" For="() => Input.Visibility" Hint="@Explanation">
+    <InputSelect @bind-Value="Input.Visibility">
+        @foreach (var visibility in FeedbackVisibility.All)
+        {
+            <option value="@visibility">@FeedbackVisibility.Label(visibility)</option>
+        }
+    </InputSelect>
+</Field>
+<Field Label="Sport" For="() => Input.SportCode">
+    <InputSelect @bind-Value="Input.SportCode">
+        <option value="">Algemeen</option>
+        @foreach (var sport in Names.Sports.Where(s => s.IsDiscipline))
+        {
+            <option value="@sport.Code">@sport.Name</option>
+        }
+    </InputSelect>
+</Field>
+<Field Label="Datum" For="() => Input.Date"><InputDate @bind-Value="Input.Date" /></Field>
+
+@code {
+    [Parameter, EditorRequired] public FeedbackInput Input { get; set; } = null!;
+    [Parameter, EditorRequired] public Lookups Names { get; set; } = null!;
+
+    /// <summary>Who wrote it, and therefore keeps seeing it.</summary>
+    [Parameter] public string Author { get; set; } = "jij";
+
+    private string Explanation => Input.Visibility switch
+    {
+        FeedbackVisibility.Shared => "Dit komt in het rapport voor het lid en de ouders.",
+        FeedbackVisibility.Coaches => "Alle trainers van dit lid lezen dit. Het komt niet in het rapport.",
+        _ => $"Alleen {Author}, de hoofdtrainer en de beheerder lezen dit.",
+    };
+}

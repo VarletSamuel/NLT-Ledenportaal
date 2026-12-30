@@ -1,0 +1,116 @@
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject Browser Browser
+
+@* Draws what ChartLayout worked out. Pointing at the chart, tapping it, or using the arrow keys shows the exact values. *@
+<div class="chart" @ref="frame">
+    @if (layout is not null)
+    {
+        <svg width="@N(layout.Width)" height="@N(layout.Height)" viewBox="0 0 @N(layout.Width) @N(layout.Height)" role="img" aria-label="@Label"
+             tabindex="0" @onkeydown="MoveWithKeys" @onblur="() => active = null">
+            @foreach (var tick in layout.YTicks)
+            {
+                <line class="grid" x1="@N(layout.Left)" x2="@N(layout.Right)" y1="@N(tick.Position)" y2="@N(tick.Position)" />
+                <SvgText class="tick end" x="@N(layout.Left - 6)" y="@N(tick.Position + 4)" Value="@tick.Label" />
+            }
+            @foreach (var tick in layout.XTicks)
+            {
+                <SvgText class="tick middle" x="@N(tick.Position)" y="@N(layout.Height - 7)" Value="@tick.Label" />
+            }
+            @if (layout.Reference is { } reference)
+            {
+                <line class="reference" x1="@N(layout.Left)" x2="@N(layout.Right)" y1="@N(reference.Position)" y2="@N(reference.Position)" />
+                <SvgText class="tick" x="@N(layout.Left + 4)" y="@N(reference.Position - 6)" Value="@reference.Label" />
+            }
+            @if (active is { } a)
+            {
+                <line class="pointer" x1="@N(a.Point.X)" x2="@N(a.Point.X)" y1="@N(layout.Top)" y2="@N(layout.Bottom)" />
+            }
+            @foreach (var line in layout.Lines)
+            {
+                <path class="line" d="@line.Path" stroke="@line.Line.Color" />
+                @foreach (var point in line.Points)
+                {
+                    <circle class="point" cx="@N(point.X)" cy="@N(point.Y)" r="@(point == active?.Point ? 6 : 4)" fill="@line.Line.Color" />
+                }
+            }
+            @if (active is null && layout.Lines is [var only])
+            {
+                var end = only.Points[^1];
+                <SvgText class="@($"value {(end.X > layout.Width - 60 ? "end" : "middle")}")" x="@N(Math.Min(end.X, layout.Right))" y="@N(end.Y - 10)" Value="@end.Point.YText" />
+            }
+            @if (active is { } shown)
+            {
+                <g class="tooltip" transform="translate(@N(TooltipX(shown.Point.X)) @N(TooltipY(shown.Point.Y)))">
+                    <rect width="@TooltipWidth" height="44" rx="6" />
+                    <SvgText class="tooltip-value" x="10" y="18" Value="@shown.Point.Point.YText" />
+                    <SvgText class="tooltip-label" x="10" y="35" Value="@(layout.Lines.Count > 1 ? $"{shown.Point.Point.XText}, {shown.Line.Name}" : shown.Point.Point.XText)" />
+                </g>
+            }
+            <rect class="sensor" width="@N(layout.Width)" height="@N(layout.Height)" @onpointermove="Follow" @onpointerdown="Follow" @onpointerleave="() => active = null" />
+        </svg>
+    }
+</div>
+
+@code {
+    private const int TooltipWidth = 172;
+
+    private ElementReference frame;
+    private DotNetObjectReference<LineChart>? self;
+    private double width;
+    private ChartLayout? layout;
+    private (ChartLine Line, PlacedPoint Point)? active;
+
+    /// <summary>Works out the chart for a given width.</summary>
+    [Parameter, EditorRequired] public Func<double, ChartLayout?> Layout { get; set; } = null!;
+
+    /// <summary>What the chart shows, for people who can't see it.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    protected override void OnParametersSet()
+    {
+        if (width > 0) layout = Layout(width);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        self = DotNetObjectReference.Create(this);
+        await Browser.WatchWidthAsync(frame, self);
+    }
+
+    [JSInvokable]
+    public void WidthChanged(double newWidth)
+    {
+        if (Math.Abs(newWidth - width) < 1 || newWidth < 100) return;
+        (width, active) = (newWidth, null);
+        layout = Layout(width);
+        StateHasChanged();
+    }
+
+    private List<(ChartLine Line, PlacedPoint Point)> Points() =>
+        [.. layout!.Lines.SelectMany(l => l.Points.Select(p => (l.Line, p))).OrderBy(p => p.p.X)];
+
+    private void Follow(PointerEventArgs e) =>
+        active = Points().MinBy(p => Math.Abs(p.Point.X - e.OffsetX) * 2 + Math.Abs(p.Point.Y - e.OffsetY));
+
+    private void MoveWithKeys(KeyboardEventArgs e)
+    {
+        var step = e.Key switch { "ArrowRight" => 1, "ArrowLeft" => -1, _ => 0 };
+        if (step == 0) return;
+        var points = Points();
+        var index = active is { } a ? points.FindIndex(p => p.Point == a.Point) + step : points.Count - 1;
+        active = points[Math.Clamp(index, 0, points.Count - 1)];
+    }
+
+    private double TooltipX(double x) => Math.Clamp(x + 12 + TooltipWidth > layout!.Width ? x - 12 - TooltipWidth : x + 12, 0, Math.Max(0, layout.Width - TooltipWidth));
+    private double TooltipY(double y) => Math.Clamp(y - 52, 0, layout!.Height - 44);
+    private static string N(double value) => ChartLayout.N(value);
+
+    public async ValueTask DisposeAsync()
+    {
+        if (self is null) return;
+        await Browser.StopWatchingAsync(frame);
+        self.Dispose();
+    }
+}

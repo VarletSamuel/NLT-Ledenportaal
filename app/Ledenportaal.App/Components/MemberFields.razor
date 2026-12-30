@@ -1,0 +1,24 @@
+@* The fields of a member, for a new one and for changes. Goes inside an InputForm. *@
+<Field Label="Voornaam" For="() => Input.FirstName"><TextInput @bind-Value="Input.FirstName" autocomplete="off" /></Field>
+<Field Label="Achternaam" For="() => Input.LastName"><TextInput @bind-Value="Input.LastName" autocomplete="off" /></Field>
+<Field Label="Geboortedatum" For="() => Input.BirthDate"><InputDate @bind-Value="Input.BirthDate" /></Field>
+<Field Label="Geslacht" For="() => Input.Gender" Optional>
+    <InputSelect @bind-Value="Input.Gender">
+        <option value=""></option>
+        <option value="v">Vrouw</option>
+        <option value="m">Man</option>
+        <option value="x">X</option>
+    </InputSelect>
+</Field>
+<Field Label="E-mailadres van het lid" For="() => Input.Email" Optional><TextInput @bind-Value="Input.Email" type="email" autocomplete="off" /></Field>
+<Field Label="Telefoon van het lid" For="() => Input.Phone" Optional><TextInput @bind-Value="Input.Phone" type="tel" autocomplete="off" /></Field>
+<Field Label="Lid sinds" For="() => Input.JoinedOn"><InputDate @bind-Value="Input.JoinedOn" /></Field>
+<Field Label="Gestopt op" For="() => Input.LeftOn" Optional><InputDate @bind-Value="Input.LeftOn" /></Field>
+<h3>Toestemming voor gezondheidsgegevens</h3>
+<p class="wide small muted">Gewicht, hartslag en lactaat zijn gezondheidsgegevens. Noteer hier wanneer het lid of een ouder schriftelijk toestemming gaf om ze te bewaren.</p>
+<Field Label="Toestemming op" For="() => Input.ConsentDate" Optional><InputDate @bind-Value="Input.ConsentDate" /></Field>
+<Field Label="Gegeven door" For="() => Input.ConsentGivenBy" Optional><TextInput @bind-Value="Input.ConsentGivenBy" autocomplete="off" /></Field>
+
+@code {
+    [Parameter, EditorRequired] public MemberInput Input { get; set; } = null!;
+}

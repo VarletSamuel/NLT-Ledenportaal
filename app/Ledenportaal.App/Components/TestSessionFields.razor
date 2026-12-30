@@ -1,0 +1,30 @@
+@* What is the same for everyone on a test day. *@
+<Field Label="Datum" For="() => Session.Date"><InputDate @bind-Value="Session.Date" max="@DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" /></Field>
+<Field Label="Locatie" For="() => Session.Location"><TextInput @bind-Value="Session.Location" list="locations" autocomplete="off" /></Field>
+<Field Label="Weer" For="() => Session.Weather" Hint="Binnen getest? Vul dan Binnen in."><TextInput @bind-Value="Session.Weather" list="weather" autocomplete="off" /></Field>
+<Field Label="Trainer die de test afnam" For="() => Session.CoachId">
+    <InputSelect @bind-Value="Session.CoachId">
+        <option value="0">Kies een trainer</option>
+        @foreach (var coach in Names.Coaches)
+        {
+            <option value="@coach.Id">@coach.Name</option>
+        }
+    </InputSelect>
+</Field>
+<datalist id="locations">
+    @foreach (var location in Names.Locations)
+    {
+        <option value="@location"></option>
+    }
+</datalist>
+<datalist id="weather">
+    @foreach (var weather in Names.Weather.Union(["Binnen", "Droog", "Regen", "Zonnig", "Veel wind"]))
+    {
+        <option value="@weather"></option>
+    }
+</datalist>
+
+@code {
+    [Parameter, EditorRequired] public TestSessionInput Session { get; set; } = null!;
+    [Parameter, EditorRequired] public Lookups Names { get; set; } = null!;
+}

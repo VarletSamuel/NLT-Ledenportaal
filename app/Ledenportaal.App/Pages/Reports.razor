@@ -1,0 +1,85 @@
+@page "/rapporten"
+@attribute [Authorize(Roles = RoleCodes.Managers)]
+
+<PageTitle>Rapporten, NLT Ledenportaal</PageTitle>
+<div class="page-head">
+    <h1>Rapporten</h1>
+    <button type="button" class="quiet" @onclick="EditTemplateAsync">Standaardtekst van de mail</button>
+</div>
+
+@if (names is null || members is null)
+{
+    <Loading />
+    return;
+}
+
+<div class="filters">
+    <label>
+        Groep
+        <select @bind="groupId">
+            <option value="">Alle groepen</option>
+            @foreach (var group in names.Groups)
+            {
+                <option value="@group.Id">@group.Name</option>
+            }
+        </select>
+    </label>
+</div>
+
+@{
+    var shown = members.Where(m => (m.LeftOn is null || m.LeftOn >= Today) && (groupId is null || m.Groups.Any(g => g.Id == groupId))).ToList();
+}
+@if (shown.Count == 0)
+{
+    <p class="empty">Geen leden gevonden.</p>
+}
+else
+{
+    <div class="panel rows">
+        @foreach (var member in shown)
+        {
+            <a href="@($"leden/{member.Id}/rapport{(groupId is null ? "" : $"?groep={groupId}")}")" @key="member.Id">
+                <span class="grow"><strong>@member.LastName @member.FirstName</strong></span>
+                <span class="muted">@(member.LastReportOn is { } on ? $"Laatste rapport op {Formats.Date(on)}" : "Nog geen rapport")</span>
+                <Icon Name="next" />
+            </a>
+        }
+    </div>
+}
+
+@if (template is not null)
+{
+    <Modal Title="Standaardtekst van de mail" OnClose="() => template = null" Wide>
+        <p class="small muted">Het portaal vult dit zelf in: {voornaam}, {naam}, {periode} en {afzender}.</p>
+        <InputForm Model="template" Save="SaveTemplateAsync" OnCancel="() => template = null">
+            <Field Label="Onderwerp" For="() => template.Subject" Wide><TextInput @bind-Value="template.Subject" autocomplete="off" /></Field>
+            <Field Label="Tekst" For="() => template.Body" Wide><InputTextArea @bind-Value="template.Body" rows="12" /></Field>
+        </InputForm>
+    </Modal>
+}
+
+@code {
+    private Lookups? names;
+    private MemberListItem[]? members;
+    private MailTemplateInput? template;
+    private int? groupId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        names = await Lists.GetAsync();
+        members = await Api.GetAsync<MemberListItem[]>("/members");
+    }
+
+    private Task EditTemplateAsync() => TryAsync(async () =>
+    {
+        var current = await Api.GetAsync<MailTemplate>("/reports/mail-template");
+        template = new() { Subject = current.Subject, Body = current.Body };
+    });
+
+    private async Task SaveTemplateAsync()
+    {
+        await Api.PutAsync("/reports/mail-template", template!);
+        template = null;
+        Toasts.Done("De standaardtekst is bewaard.");
+    }
+}

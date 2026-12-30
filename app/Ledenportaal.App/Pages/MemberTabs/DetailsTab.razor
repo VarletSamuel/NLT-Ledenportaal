@@ -1,0 +1,158 @@
+@if (Member.ConsentDate is null)
+{
+    <p class="message warning">
+        Er is nog geen toestemming om gezondheidsgegevens van @Member.FirstName te bewaren, zoals gewicht, hartslag en lactaat.
+        @(IsManager ? "Vraag die schriftelijk en vul ze in bij de gegevens." : "Vraag de hoofdtrainer voor je een test met zulke gegevens invult.")
+    </p>
+}
+
+<div class="columns">
+    <section class="panel">
+        <div class="quote-head">
+            <h2>Gegevens</h2>
+            @if (IsManager)
+            {
+                <span class="buttons keep"><button type="button" class="icon-button" title="Gegevens wijzigen" @onclick="Edit"><Icon Name="edit" /></button></span>
+            }
+        </div>
+        <dl class="facts">
+            <dt>Geboren</dt>
+            <dd>@Formats.Date(Member.BirthDate), @Formats.Age(Member.BirthDate, Today) jaar</dd>
+            @if (Member.Gender is { } gender)
+            {
+                <dt>Geslacht</dt>
+                <dd>@(gender switch { "v" => "Vrouw", "m" => "Man", _ => "X" })</dd>
+            }
+            <dt>E-mail</dt>
+            <dd>@Mail(Member.Email)</dd>
+            <dt>Telefoon</dt>
+            <dd>@Phone(Member.Phone)</dd>
+            <dt>Lid sinds</dt>
+            <dd>@Formats.Date(Member.JoinedOn)</dd>
+            @if (Member.LeftOn is { } leftOn)
+            {
+                <dt>Gestopt op</dt>
+                <dd>@Formats.Date(leftOn)</dd>
+            }
+            @if (Member.ConsentDate is { } consent)
+            {
+                <dt>Toestemming</dt>
+                <dd>Op @Formats.Date(consent), door @Member.ConsentGivenBy</dd>
+            }
+        </dl>
+    </section>
+
+    <section class="panel">
+        <div class="quote-head">
+            <h2>Ouders</h2>
+            @if (IsManager)
+            {
+                <span class="buttons keep"><button type="button" class="icon-button" title="Ouder toevoegen" @onclick="() => isAddingGuardian = true"><Icon Name="plus" /></button></span>
+            }
+        </div>
+        @if (Member.Guardians.Length == 0)
+        {
+            <p class="muted">Geen ouders ingevuld.</p>
+        }
+        @foreach (var guardian in Member.Guardians)
+        {
+            <article class="quote" @key="guardian.Id">
+                <div class="quote-head">
+                    <strong>@guardian.Name</strong>
+                    <span class="muted">@Names.RelationName(guardian.RelationCode)</span>
+                    @if (!guardian.ReceivesReports)
+                    {
+                        <span class="badge">Krijgt geen rapporten</span>
+                    }
+                    @if (IsManager)
+                    {
+                        <span class="buttons keep"><button type="button" class="icon-button" title="Wijzigen of verwijderen" @onclick="() => editingGuardian = guardian"><Icon Name="edit" /></button></span>
+                    }
+                </div>
+                <dl class="facts">
+                    <dt>E-mail</dt>
+                    <dd>@Mail(guardian.Email)</dd>
+                    <dt>Telefoon</dt>
+                    <dd>@Phone(guardian.Phone)</dd>
+                    @if (guardian.OtherChildren.Length > 0)
+                    {
+                        <dt>Ook ouder van</dt>
+                        <dd>@string.Join(", ", guardian.OtherChildren)</dd>
+                    }
+                </dl>
+            </article>
+        }
+    </section>
+</div>
+
+@if (IsManager)
+{
+    <section class="panel">
+        <h2>Als het lid erom vraagt</h2>
+        <p>Een lid of ouder mag vragen welke gegevens de club bewaart, en mag die laten wissen.</p>
+        <div class="buttons">
+            <a class="button quiet" href="api/members/@Member.Id/export" download><Icon Name="download" />Alle gegevens downloaden</a>
+            <button type="button" class="quiet danger" @onclick="() => (isRemoving, removal) = (true, new())">Lid volledig wissen</button>
+        </div>
+    </section>
+}
+
+@if (editing is not null)
+{
+    <Modal Title="@($"Gegevens van {Member.Name}")" OnClose="() => editing = null" Wide>
+        <InputForm Model="editing" Save="SaveAsync" OnCancel="() => editing = null"><MemberFields Input="editing" /></InputForm>
+    </Modal>
+}
+@if (isAddingGuardian || editingGuardian is not null)
+{
+    <GuardianDialog MemberId="Member.Id" MemberName="@Member.Name" Guardian="editingGuardian" Names="Names" OnClose="CloseGuardian" OnSaved="GuardianSavedAsync" />
+}
+@if (isRemoving)
+{
+    <Modal Title="@($"{Member.Name} volledig wissen?")" OnClose="() => isRemoving = false">
+        <p>Alles verdwijnt: gegevens, groepen, testen, wedstrijden, traject, feedback en rapporten. Ouders zonder ander kind bij de club worden ook gewist. Dit kan niet ongedaan gemaakt worden.</p>
+        <p>Stopt @Member.FirstName gewoon met trainen? Vul dan bij de gegevens een einddatum in. Zo blijft de geschiedenis bewaard.</p>
+        <InputForm Model="removal" Label="Alles wissen" IsDanger Save="RemoveAsync" OnCancel="() => isRemoving = false">
+            <Field Label="@($"Typ {Member.Name} om te bevestigen")" For="() => removal.ConfirmName" Wide><InputText @bind-Value="removal.ConfirmName" autocomplete="off" /></Field>
+        </InputForm>
+    </Modal>
+}
+
+@code {
+    private MemberInput? editing;
+    private GuardianItem? editingGuardian;
+    private bool isAddingGuardian, isRemoving;
+    private RemoveMemberInput removal = new();
+
+    private static RenderFragment Mail(string? address) => address is null ? @<text>-</text> : @<a href="mailto:@address">@address</a>;
+    private static RenderFragment Phone(string? number) => number is null ? @<text>-</text> : @<a href="tel:@(number.Replace(" ", ""))">@number</a>;
+
+    private void Edit() => editing = new()
+    {
+        FirstName = Member.FirstName, LastName = Member.LastName, BirthDate = Member.BirthDate, Gender = Member.Gender, Email = Member.Email, Phone = Member.Phone,
+        JoinedOn = Member.JoinedOn, LeftOn = Member.LeftOn, ConsentDate = Member.ConsentDate, ConsentGivenBy = Member.ConsentGivenBy,
+    };
+
+    private async Task SaveAsync()
+    {
+        await Api.PutAsync($"/members/{Member.Id}", editing!);
+        editing = null;
+        Toasts.Done("De gegevens zijn bewaard.");
+        await OnChanged.InvokeAsync();
+    }
+
+    private void CloseGuardian() => (isAddingGuardian, editingGuardian) = (false, null);
+
+    private async Task GuardianSavedAsync()
+    {
+        CloseGuardian();
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task RemoveAsync()
+    {
+        await Api.PostAsync($"/members/{Member.Id}/remove", removal);
+        Toasts.Done("Alle gegevens van dit lid zijn gewist.");
+        Navigation.NavigateTo("leden");
+    }
+}

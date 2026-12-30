@@ -1,0 +1,72 @@
+@if (Member.Tests.Length == 0)
+{
+    <p class="empty">Er zijn nog geen testen van @Member.FirstName. <a href="testen/nieuw?lid=@Member.Id">Vul de eerste in.</a></p>
+}
+
+@foreach (var type in Names.TestTypes)
+{
+    var tests = Member.Tests.Where(t => t.TestTypeCode == type.Code).ToList();
+    if (tests.Count == 0) continue;
+    var measured = tests.Select(t => (Test: t, Headline: Metrics.Headline(t))).Where(t => t.Headline is not null).ToList();
+    var isLactate = type.Code == TestTypeCodes.RunLactate;
+    <section class="panel" @key="type.Code">
+        <h2><SportBadge Code="@type.SportCode" Name="@type.Name" /></h2>
+        @if (measured.Count > 0)
+        {
+            <div class="metric">
+                <strong>@Metrics.HeadlineText(type.Code, measured[0].Headline!.Value.Value)</strong>
+                <span class="muted">
+                    @(isLactate ? "bij 4 mmol/l, " : "")op @Formats.Date(measured[0].Test.Date)@(measured.Count > 1 ? $", {Change(type.Code, measured[1].Headline!.Value.Value, measured[0].Headline!.Value.Value)} op {Formats.Date(measured[1].Test.Date)}" : "")
+                </span>
+            </div>
+        }
+        @if (isLactate)
+        {
+            <p class="small muted">Lactaat (mmol/l) per tempo, van rustig naar snel. Hoe verder de curve naar rechts ligt, hoe beter.</p>
+            <LineChart Label="@($"Lactaatcurves van {Member.Name}. De waarden staan in de tabel hieronder.")" Layout="width => TestCharts.LactateCurves(tests, width, 260)" />
+            <div class="legend">
+                @foreach (var (test, i) in tests.Take(3).Reverse().Select((t, i) => (t, i + 3 - Math.Min(tests.Count, 3))))
+                {
+                    <span><svg viewBox="0 0 22 10" aria-hidden="true"><line x1="0" x2="22" y1="5" y2="5" stroke="@SportColors.RunByAge[i]" stroke-width="3" /></svg>@Formats.Date(test.Date)</span>
+                }
+            </div>
+        }
+        else if (measured.Count > 0)
+        {
+            @if (type.Code != TestTypeCodes.BikeFtp)
+            {
+                <p class="small muted">Hoger in de grafiek is sneller.</p>
+            }
+            <LineChart Label="@($"{type.Name} van {Member.Name} door de jaren heen. De waarden staan in de tabel hieronder.")" Layout="width => TestCharts.Progress(type.Code, type.SportCode, tests, width, 210)" />
+            @if (type.Code == TestTypeCodes.BikeFtp && tests.Any(t => t.WeightKg is not null))
+            {
+                <h3>Watt per kilogram</h3>
+                <LineChart Label="@($"Watt per kilogram van {Member.Name} door de jaren heen. De waarden staan in de tabel hieronder.")" Layout="width => TestCharts.WattsPerKg(tests, width, 170)" />
+            }
+        }
+        <TestTable Tests="showAll.Contains(type.Code) ? tests : tests.Take(3)" Names="Names" OnEdit="t => editing = t" />
+        @if (tests.Count > 3 && !showAll.Contains(type.Code))
+        {
+            <button type="button" class="link-button" @onclick="() => showAll.Add(type.Code)">Toon alle @tests.Count testen</button>
+        }
+    </section>
+}
+
+@if (editing is not null)
+{
+    <TestDialog Test="editing" Names="Names" OnClose="() => editing = null" OnSaved="SavedAsync" />
+}
+
+@code {
+    private readonly HashSet<string> showAll = [];
+    private TestItem? editing;
+
+    private static string Change(string type, decimal previous, decimal current) =>
+        Metrics.ChangeText(type, previous, current) is var text && text == "gelijk" ? "gelijk aan" : $"{text} dan";
+
+    private async Task SavedAsync()
+    {
+        editing = null;
+        await OnChanged.InvokeAsync();
+    }
+}

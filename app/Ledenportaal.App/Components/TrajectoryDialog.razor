@@ -1,0 +1,79 @@
+@inject ApiClient Api
+@inject Toasts Toasts
+
+@if (isDeleting)
+{
+    <ActionDialog Title="Beslissing verwijderen?" Label="Verwijderen" IsDanger Action="DeleteAsync" OnClose="OnClose">
+        <p>@Names.StageName(Step!.StageCode), @Names.DecisionName(Step.DecisionCode).ToLowerInvariant() op @Formats.Date(Step.Date).</p>
+    </ActionDialog>
+}
+else
+{
+    <Modal Title="@($"Traject van {MemberName}")" OnClose="OnClose">
+        <InputForm Model="input" Save="SaveAsync" OnCancel="OnClose">
+            <ChildContent>
+                <Field Label="Traject" For="() => input.StageCode">
+                    <InputSelect @bind-Value="input.StageCode">
+                        <option value="">Kies een traject</option>
+                        @foreach (var stage in Names.TrajectoryStages)
+                        {
+                            <option value="@stage.Code">@stage.Name</option>
+                        }
+                    </InputSelect>
+                </Field>
+                <Field Label="Beslissing" For="() => input.DecisionCode">
+                    <InputSelect @bind-Value="input.DecisionCode">
+                        @foreach (var decision in Names.TrajectoryDecisions)
+                        {
+                            <option value="@decision.Code">@decision.Name</option>
+                        }
+                    </InputSelect>
+                </Field>
+                <Field Label="Datum" For="() => input.Date"><InputDate @bind-Value="input.Date" /></Field>
+                <Field Label="Reden" For="() => input.Reason" Hint="Trainers van dit lid kunnen dit lezen. Het komt niet in het rapport. Schrijf hier geen medische informatie." Optional Wide>
+                    <TextAreaInput @bind-Value="input.Reason" />
+                </Field>
+            </ChildContent>
+            <ExtraButtons>
+                @if (Step is not null)
+                {
+                    <button type="button" class="quiet danger" @onclick="() => isDeleting = true">Verwijderen</button>
+                }
+            </ExtraButtons>
+        </InputForm>
+    </Modal>
+}
+
+@code {
+    private TrajectoryInput input = new() { Date = DateOnly.FromDateTime(DateTime.Now) };
+    private bool isDeleting;
+
+    [Parameter, EditorRequired] public int MemberId { get; set; }
+    [Parameter, EditorRequired] public string MemberName { get; set; } = "";
+
+    /// <summary>The decision to change; without one, a new decision is added.</summary>
+    [Parameter] public TrajectoryItem? Step { get; set; }
+    [Parameter, EditorRequired] public Lookups Names { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnSaved { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (Step is { } s) input = new() { StageCode = s.StageCode, DecisionCode = s.DecisionCode, Date = s.Date, Reason = s.Reason };
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Step is null) await Api.PostAsync($"/members/{MemberId}/trajectory", input);
+        else await Api.PutAsync($"/trajectory/{Step.Id}", input);
+        Toasts.Done("De beslissing is bewaard.");
+        await OnSaved.InvokeAsync();
+    }
+
+    private async Task DeleteAsync()
+    {
+        await Api.DeleteAsync($"/trajectory/{Step!.Id}");
+        Toasts.Done("De beslissing is verwijderd.");
+        await OnSaved.InvokeAsync();
+    }
+}

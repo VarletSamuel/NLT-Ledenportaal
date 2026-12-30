@@ -1,0 +1,21 @@
+<CascadingAuthenticationState>
+    <Router AppAssembly="typeof(App).Assembly" NotFoundPage="typeof(NotFound)">
+        <Found Context="route">
+            <AuthorizeRouteView RouteData="route" DefaultLayout="typeof(MainLayout)">
+                <Authorizing><Loading /></Authorizing>
+                <NotAuthorized Context="state">
+                    @if (state.User.Identity is { IsAuthenticated: true })
+                    {
+                        <h1>Geen toegang</h1>
+                        <p>Dit onderdeel is alleen voor de hoofdtrainer en beheerders.</p>
+                    }
+                    else
+                    {
+                        <RedirectToLogin />
+                    }
+                </NotAuthorized>
+            </AuthorizeRouteView>
+            <FocusOnNavigate RouteData="route" Selector="main:not(.login) h1" />
+        </Found>
+    </Router>
+</CascadingAuthenticationState>

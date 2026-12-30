@@ -1,0 +1,24 @@
+@inject Browser Browser
+
+@* A window on top of the page. The parent shows it with an @if, and stops showing it in OnClose. Escape works too. *@
+<dialog @ref="dialog" class="modal @(Wide ? "wide" : "")" aria-label="@Title" @onclose="OnClose">
+    <div class="modal-head">
+        <h2>@Title</h2>
+        <button type="button" class="icon-button" title="Sluiten" @onclick="OnClose"><Icon Name="close" /></button>
+    </div>
+    @ChildContent
+</dialog>
+
+@code {
+    private ElementReference dialog;
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public bool Wide { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await Browser.ShowDialogAsync(dialog);
+    }
+}

@@ -1,0 +1,21 @@
+# Build output
+bin/
+obj/
+TestResults/
+
+# Editors and operating systems
+.vs/
+.vscode/
+.idea/
+*.user
+.DS_Store
+
+# Passwords and personal data
+.env
+backups/
+*.dump
+
+# Samuel localhost testing
+docs/2026*
+docs/nas-deployment.md
+compose.nas.yaml

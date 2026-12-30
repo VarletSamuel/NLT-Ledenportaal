@@ -1,0 +1,19 @@
+@implements IDisposable
+@inject Toasts Toasts
+
+<div class="toasts" role="status">
+    @foreach (var toast in Toasts.Items)
+    {
+        <div class="toast @(toast.IsError ? "error" : "")" @key="toast">
+            <Icon Name="@(toast.IsError ? "warning" : "check")" />
+            <span class="lines">@toast.Text</span>
+            <button type="button" class="icon-button" title="Sluiten" @onclick="() => Toasts.Remove(toast)"><Icon Name="close" /></button>
+        </div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized() => Toasts.Changed += Refresh;
+    public void Dispose() => Toasts.Changed -= Refresh;
+    private void Refresh() => InvokeAsync(StateHasChanged);
+}

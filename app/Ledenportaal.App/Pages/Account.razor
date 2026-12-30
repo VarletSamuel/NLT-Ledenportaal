@@ -1,0 +1,89 @@
+@page "/account"
+
+<PageTitle>Mijn account, NLT Ledenportaal</PageTitle>
+
+@if (SignIn.Me is not { } me)
+{
+    return;
+}
+
+<div class="page-head">
+    <div>
+        <h1>@me.Name</h1>
+        <p>@me.Email, @string.Join(" en ", me.Roles.Select(RoleCodes.Label)).ToLowerInvariant()</p>
+    </div>
+    <button type="button" class="quiet" @onclick="SignOutAsync">Uitloggen</button>
+</div>
+
+<div class="columns">
+    <section class="panel">
+        <h2>Wachtwoord wijzigen</h2>
+        <p class="muted small">Op je andere toestellen moet je daarna opnieuw inloggen.</p>
+        <ChangePasswordForm OnChanged="PasswordChangedAsync" />
+    </section>
+
+    @if (me.TwoFactorEnabled)
+    {
+        <section class="panel">
+            <h2>Inloggen in twee stappen</h2>
+            @if (codes is not null)
+            {
+                <h3>Je nieuwe herstelcodes</h3>
+                <RecoveryCodeList Codes="codes" />
+                <button type="button" class="quiet" @onclick="() => codes = null">Ik heb ze bewaard</button>
+            }
+            else
+            {
+                <p>Bij het inloggen vraagt het portaal een code van je telefoon. Je hebt nog @me.RecoveryCodesLeft @(me.RecoveryCodesLeft == 1 ? "herstelcode" : "herstelcodes") voor als je je telefoon niet bij hebt.</p>
+                <div class="buttons">
+                    <button type="button" class="quiet" @onclick="() => asking = Question.Codes">Nieuwe herstelcodes</button>
+                    <button type="button" class="quiet" @onclick="() => asking = Question.Phone">Andere telefoon</button>
+                </div>
+            }
+        </section>
+    }
+</div>
+
+@if (asking != Question.None)
+{
+    <Modal Title="@(asking == Question.Codes ? "Nieuwe herstelcodes" : "Andere telefoon instellen")" OnClose="CloseQuestion">
+        <p>
+            @(asking == Question.Codes
+                ? "Je oude herstelcodes werken daarna niet meer."
+                : "Je wordt uitgelogd. Bij het inloggen stel je de authenticator-app op je nieuwe telefoon in.")
+        </p>
+        <InputForm Model="confirm" Label="Verder" Save="ConfirmAsync" OnCancel="CloseQuestion">
+            <Field Label="Je wachtwoord" For="() => confirm.Password" Wide><InputText @bind-Value="confirm.Password" type="password" autocomplete="current-password" /></Field>
+        </InputForm>
+    </Modal>
+}
+
+@code {
+    private enum Question { None, Codes, Phone }
+
+    private Question asking;
+    private ConfirmPasswordInput confirm = new();
+    private string[]? codes;
+
+    private void CloseQuestion() => (asking, confirm) = (Question.None, new());
+
+    private async Task PasswordChangedAsync()
+    {
+        Toasts.Done("Je wachtwoord is gewijzigd.");
+        await SignIn.RefreshAsync();
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (asking == Question.Codes) codes = (await Api.PostAsync<RecoveryCodes>("/auth/recovery-codes", confirm)).Codes;
+        else await Api.PostAsync("/auth/new-phone", confirm);
+        CloseQuestion();
+        await SignIn.RefreshAsync();
+    }
+
+    private Task SignOutAsync() => TryAsync(async () =>
+    {
+        await SignIn.SignOutAsync();
+        Navigation.NavigateTo("login");
+    });
+}

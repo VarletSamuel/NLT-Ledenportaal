@@ -1,0 +1,68 @@
+@inject ApiClient Api
+@inject Toasts Toasts
+@inject SignInState SignIn
+
+@* Changes one test. The head coach and admins can also delete it. *@
+@if (isDeleting)
+{
+    <ActionDialog Title="Test verwijderen?" Label="Verwijderen" IsDanger Action="DeleteAsync" OnClose="OnClose">
+        <p>@Names.TestTypeName(Test.TestTypeCode) van @Test.MemberName op @Formats.Date(Test.Date).</p>
+    </ActionDialog>
+}
+else
+{
+    <Modal Title="@($"{Names.TestTypeName(Test.TestTypeCode)} van {Test.MemberName}")" OnClose="OnClose" Wide>
+        <InputForm Model="session" Save="SaveAsync" OnCancel="OnClose">
+            <ChildContent>
+                <TestSessionFields Session="session" Names="Names" />
+                @if (Test.TestTypeCode == TestTypeCodes.BikeFtp)
+                {
+                    <ProtocolFields Result="result" Names="Names" />
+                }
+                <div class="wide"><TestFields Type="@Test.TestTypeCode" Result="result" /></div>
+            </ChildContent>
+            <ExtraButtons>
+                @if (SignIn.Me is { IsManager: true })
+                {
+                    <button type="button" class="quiet danger" @onclick="() => isDeleting = true">Verwijderen</button>
+                }
+            </ExtraButtons>
+        </InputForm>
+    </Modal>
+}
+
+@code {
+    private TestSessionInput session = null!;
+    private TestResultInput result = null!;
+    private bool isDeleting;
+
+    [Parameter, EditorRequired] public TestItem Test { get; set; } = null!;
+    [Parameter, EditorRequired] public Lookups Names { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnSaved { get; set; }
+
+    protected override void OnInitialized()
+    {
+        result = new()
+        {
+            MemberId = Test.MemberId, DurationS = Test.DurationS, DistanceM = Test.DistanceM, FtpWatts = Test.FtpWatts, FtpProtocolCode = Test.FtpProtocolCode,
+            FtpProtocolNote = Test.FtpProtocolNote, WeightKg = Test.WeightKg, AverageHeartRate = Test.AverageHeartRate, Notes = Test.Notes,
+            Steps = [.. Test.Steps.Select(s => new LactateStepInput { PaceSPerKm = s.PaceSPerKm, LactateMmol = s.LactateMmol, HeartRate = s.HeartRate })],
+        };
+        session = new() { TestTypeCode = Test.TestTypeCode, Date = Test.Date, Location = Test.Location, CoachId = Test.CoachId, Weather = Test.Weather, Results = [result] };
+    }
+
+    private async Task SaveAsync()
+    {
+        await Api.PutAsync($"/tests/{Test.Id}", session);
+        Toasts.Done("De test is gewijzigd.");
+        await OnSaved.InvokeAsync();
+    }
+
+    private async Task DeleteAsync()
+    {
+        await Api.DeleteAsync($"/tests/{Test.Id}");
+        Toasts.Done("De test is verwijderd.");
+        await OnSaved.InvokeAsync();
+    }
+}

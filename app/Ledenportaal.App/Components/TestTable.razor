@@ -1,0 +1,56 @@
+@* Test results as a table: the tests of one member, or everyone on one test day. *@
+<table class="table stack numbers">
+    <thead>
+        <tr>
+            <th>@(ShowMember ? "Lid" : "Datum")</th>
+            <th>Resultaat</th>
+            <th>Details</th>
+            @if (!ShowMember)
+            {
+                <th>Omstandigheden</th>
+                <th>Trainer</th>
+            }
+            <th>Opmerking</th>
+            @if (Tests.Any(i => i.CanEdit))
+            {
+                <th aria-label="Acties"></th>
+            }
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var test in Tests)
+        {
+            <tr @key="test.Id">
+                @if (ShowMember)
+                {
+                    <td class="title"><a href="leden/@test.MemberId/testen">@test.MemberName</a></td>
+                }
+                else
+                {
+                    <td class="title nowrap">@Formats.Date(test.Date)</td>
+                }
+                <td data-label="Resultaat" class="nowrap"><strong>@TestText.Result(test)</strong></td>
+                <td data-label="Details" class="small"><span class="lines">@string.Join("\n", TestText.Details(test, Names))</span></td>
+                @if (!ShowMember)
+                {
+                    <td data-label="Omstandigheden" class="small">@test.Location, @test.Weather</td>
+                    <td data-label="Trainer" class="small">@test.CoachName</td>
+                }
+                <td data-label="Opmerking" class="small">@test.Notes</td>
+                @if (test.CanEdit)
+                {
+                    <td class="actions"><button type="button" class="icon-button" title="Wijzigen" @onclick="() => OnEdit.InvokeAsync(test)"><Icon Name="edit" /></button></td>
+                }
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<TestItem> Tests { get; set; } = [];
+    [Parameter, EditorRequired] public Lookups Names { get; set; } = null!;
+    [Parameter] public bool ShowMember { get; set; }
+
+    /// <summary>For the items that this person may change.</summary>
+    [Parameter] public EventCallback<TestItem> OnEdit { get; set; }
+}

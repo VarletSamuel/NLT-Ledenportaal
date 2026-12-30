@@ -1,0 +1,228 @@
+@page "/beheer/groepen"
+@attribute [Authorize(Roles = RoleCodes.Managers)]
+
+<PageTitle>Groepen, NLT Ledenportaal</PageTitle>
+<a class="back" href="beheer">Beheer</a>
+<div class="page-head">
+    <h1>Groepen</h1>
+    <button type="button" @onclick="() => Show(new() { SortOrder = (groups?.Length ?? 0) + 1 }, null)"><Icon Name="plus" />Nieuwe groep</button>
+</div>
+
+@if (names is null || groups is null)
+{
+    <Loading />
+    return;
+}
+
+@if (names.Seasons.Length == 0)
+{
+    <p class="message warning">Er is nog geen seizoen. <a href="beheer/seizoenen">Maak er eerst een</a>, daarna kun je trainers en leden aan de groepen toevoegen.</p>
+}
+else
+{
+    <div class="filters">
+        <label>
+            Seizoen
+            <select @bind="seasonId" @bind:after="LoadAsync">
+                @foreach (var season in names.Seasons)
+                {
+                    <option value="@season.Id">@season.Name</option>
+                }
+            </select>
+        </label>
+    </div>
+}
+
+@if (groups.Length == 0)
+{
+    <p class="empty">Er zijn nog geen groepen.</p>
+}
+@foreach (var group in groups)
+{
+    <section class="panel" @key="group.Id">
+        <div class="quote-head">
+            <h2>@group.Name</h2>
+            @if (!group.IsActive)
+            {
+                <span class="badge">Niet actief</span>
+            }
+            <span class="buttons keep"><button type="button" class="icon-button" title="Groep wijzigen" @onclick="() => Show(new() { Name = group.Name, Description = group.Description, SortOrder = group.SortOrder, IsActive = group.IsActive }, group)"><Icon Name="edit" /></button></span>
+        </div>
+        @if (group.Description is not null)
+        {
+            <p class="muted">@group.Description</p>
+        }
+        @if (Season is not null && (group.IsActive || group.Members.Length > 0))
+        {
+            <p>
+                @(group.Coaches.Length == 0 ? "Nog geen trainer." : $"Met {string.Join(" en ", group.Coaches.Select(c => c.Name))}.")
+                <button type="button" class="link-button" @onclick="() => (choosingCoaches, coachIds) = (group, [.. group.Coaches.Select(c => c.Id)])">Trainers kiezen</button>
+            </p>
+            <ul class="group-members">
+                @foreach (var member in group.Members)
+                {
+                    <li @key="member.MembershipId">
+                        <span><a href="leden/@member.MemberId">@member.Name</a> <span class="muted small">@DatesOf(member)</span></span>
+                        <button type="button" class="icon-button" title="Periode wijzigen" @onclick="() => (editingMember, memberGroup) = (member, group)"><Icon Name="edit" /></button>
+                    </li>
+                }
+            </ul>
+            <div class="buttons"><button type="button" class="quiet" @onclick="() => StartAddingAsync(group)"><Icon Name="plus" />Leden toevoegen</button></div>
+        }
+    </section>
+}
+
+@if (deleting is not null)
+{
+    <ActionDialog Title="@($"{deleting.Name} verwijderen?")" Label="Verwijderen" IsDanger Action="DeleteAsync" OnClose="Close">
+        <p>Dit kan alleen als er nooit leden in deze groep zaten. Zet de groep anders op niet actief.</p>
+    </ActionDialog>
+}
+else if (input is not null)
+{
+    <Modal Title="@(editing is null ? "Nieuwe groep" : editing.Name)" OnClose="Close">
+        <InputForm Model="input" Save="SaveAsync" OnCancel="Close">
+            <ChildContent>
+                <Field Label="Naam" For="() => input.Name" Wide><TextInput @bind-Value="input.Name" autocomplete="off" /></Field>
+                <Field Label="Omschrijving" For="() => input.Description" Optional Wide><TextInput @bind-Value="input.Description" autocomplete="off" /></Field>
+                <Field Label="Volgorde" For="() => input.SortOrder" Hint="Een lager nummer staat hoger in de lijst."><InputNumber @bind-Value="input.SortOrder" /></Field>
+                <label class="check wide"><InputCheckbox @bind-Value="input.IsActive" />Actief</label>
+            </ChildContent>
+            <ExtraButtons>
+                @if (editing is not null)
+                {
+                    <button type="button" class="quiet danger" @onclick="() => deleting = editing">Verwijderen</button>
+                }
+            </ExtraButtons>
+        </InputForm>
+    </Modal>
+}
+else if (choosingCoaches is not null)
+{
+    <ActionDialog Title="@($"Trainers van {choosingCoaches.Name}")" Label="Bewaren" Action="SaveCoachesAsync" OnClose="Close">
+        <p class="small muted">Een trainer ziet alleen de leden van de eigen groepen, met hun testen, wedstrijden en feedback.</p>
+        <fieldset>
+            <legend>Seizoen @Season!.Name</legend>
+            @foreach (var coach in names.Coaches.UnionBy(choosingCoaches.Coaches, c => c.Id))
+            {
+                <label class="check"><input type="checkbox" checked="@coachIds.Contains(coach.Id)" @onchange="_ => Toggle(coachIds, coach.Id)" />@coach.Name</label>
+            }
+        </fieldset>
+    </ActionDialog>
+}
+else if (editingMember is not null)
+{
+    <MembershipDialog Id="editingMember.MembershipId" MemberName="@editingMember.Name" GroupName="@memberGroup!.Name" StartDate="editingMember.StartDate" EndDate="editingMember.EndDate"
+                      OnClose="Close" OnSaved="@(() => ReloadAsync("Bewaard."))" />
+}
+else if (addingTo is not null)
+{
+    <Modal Title="@($"Leden toevoegen aan {addingTo.Name}")" OnClose="Close" Wide>
+        <InputForm Model="adding" Label="@(adding.MemberIds.Count switch { 0 => "Toevoegen", 1 => "1 lid toevoegen", var n => $"{n} leden toevoegen" })" Save="AddMembersAsync" OnCancel="Close">
+            <Field Label="Vanaf" For="() => adding.StartDate"><InputDate @bind-Value="adding.StartDate" /></Field>
+            <label class="field"><span class="label">Zoek op naam</span><input type="search" @bind="search" @bind:event="oninput" autocomplete="off" /></label>
+            <label class="check wide"><InputCheckbox @bind-Value="adding.EndOtherGroups" />Stop hun andere groepen op de dag ervoor</label>
+            <fieldset class="choices">
+                @foreach (var member in candidates.Where(m => adding.MemberIds.Contains(m.Id) || SearchText.Matches($"{m.FirstName} {m.LastName} {m.FirstName}", search)))
+                {
+                    <label class="check" @key="member.Id">
+                        <input type="checkbox" checked="@adding.MemberIds.Contains(member.Id)" @onchange="_ => Toggle(adding.MemberIds, member.Id)" />
+                        <span>@member.LastName @member.FirstName <span class="muted small">@(member.Groups.Length == 0 ? "zonder groep" : string.Join(", ", member.Groups.Select(g => g.Name)))</span></span>
+                    </label>
+                }
+            </fieldset>
+            <ValidationMessage For="() => adding.MemberIds" />
+        </InputForm>
+    </Modal>
+}
+
+@code {
+    private Lookups? names;
+    private GroupItem[]? groups;
+    private int seasonId;
+    private GroupInput? input;
+    private GroupItem? editing, deleting, choosingCoaches, memberGroup, addingTo;
+    private List<int> coachIds = [];
+    private GroupMemberItem? editingMember;
+    private GroupMembersInput adding = new();
+    private List<MemberListItem> candidates = [];
+    private string search = "";
+
+    private SeasonItem? Season => names!.Seasons.FirstOrDefault(s => s.Id == seasonId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        names = await Lists.GetAsync();
+        seasonId = names.CurrentSeasonId ?? names.Seasons.FirstOrDefault()?.Id ?? 0;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => groups = await Api.GetAsync<GroupItem[]>($"/groups?seasonId={seasonId}");
+
+    private async Task ReloadAsync(string done)
+    {
+        Close();
+        Toasts.Done(done);
+        Lists.Clear();
+        names = await Lists.GetAsync();
+        await LoadAsync();
+    }
+
+    private void Close() => (input, editing, deleting, choosingCoaches, editingMember, memberGroup, addingTo) = (null, null, null, null, null, null, null);
+
+    private static void Toggle(List<int> ids, int id)
+    {
+        if (!ids.Remove(id)) ids.Add(id);
+    }
+
+    private string DatesOf(GroupMemberItem m) => (m.StartDate > Season!.StartDate, m.EndDate) switch
+    {
+        (true, { } end) => $"van {Formats.Date(m.StartDate)} tot {Formats.Date(end)}",
+        (true, null) => $"vanaf {Formats.Date(m.StartDate)}",
+        (false, { } end) => $"tot {Formats.Date(end)}",
+        _ => "",
+    };
+
+    // ----------------------------------------------------------- the group
+
+    private void Show(GroupInput group, GroupItem? existing) => (input, editing) = (group, existing);
+
+    private async Task SaveAsync()
+    {
+        if (editing is null) await Api.PostAsync("/groups", input);
+        else await Api.PutAsync($"/groups/{editing.Id}", input!);
+        await ReloadAsync("De groep is bewaard.");
+    }
+
+    private async Task DeleteAsync()
+    {
+        await Api.DeleteAsync($"/groups/{deleting!.Id}");
+        await ReloadAsync("De groep is verwijderd.");
+    }
+
+    private async Task SaveCoachesAsync()
+    {
+        await Api.PutAsync($"/groups/{choosingCoaches!.Id}/coaches", new GroupCoachesInput { SeasonId = seasonId, UserIds = coachIds });
+        await ReloadAsync("De trainers zijn bewaard.");
+    }
+
+    // ------------------------------------------------------------- members
+
+    private Task StartAddingAsync(GroupItem group) => TryAsync(async () =>
+    {
+        var season = Season!;
+        var start = Today < season.StartDate ? season.StartDate : Today > season.EndDate ? season.EndDate : Today;
+        var now = group.Members.Where(m => m.EndDate is null || m.EndDate >= start).Select(m => m.MemberId).ToHashSet();
+        candidates = [.. (await Api.GetAsync<MemberListItem[]>("/members")).Where(m => !now.Contains(m.Id) && (m.LeftOn is null || m.LeftOn >= start))];
+        // At the start of a season nobody trained yet, so then the whole season is meant.
+        adding = new() { SeasonId = seasonId, StartDate = start <= season.StartDate.AddDays(30) ? season.StartDate : start };
+        search = "";
+        addingTo = group;
+    });
+
+    private async Task AddMembersAsync()
+    {
+        await Api.PostAsync($"/groups/{addingTo!.Id}/members", adding);
+        await ReloadAsync(adding.MemberIds.Count == 1 ? "1 lid toegevoegd." : $"{adding.MemberIds.Count} leden toegevoegd.");
+    }
+}

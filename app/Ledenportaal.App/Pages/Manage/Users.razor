@@ -1,0 +1,157 @@
+@page "/beheer/gebruikers"
+@attribute [Authorize(Roles = RoleCodes.Admin)]
+
+<PageTitle>Gebruikers, NLT Ledenportaal</PageTitle>
+<a class="back" href="beheer">Beheer</a>
+<div class="page-head">
+    <h1>Gebruikers</h1>
+    <button type="button" @onclick="() => (input, editing) = (new() { Roles = [RoleCodes.Coach] }, null)"><Icon Name="plus" />Nieuwe gebruiker</button>
+</div>
+
+@if (users is null)
+{
+    <Loading />
+    return;
+}
+
+<div class="panel">
+    <table class="table stack">
+        <thead><tr><th>Naam</th><th>E-mail</th><th>Rol</th><th>Laatst ingelogd</th><th>Status</th><th aria-label="Acties"></th></tr></thead>
+        <tbody>
+            @foreach (var user in users)
+            {
+                <tr @key="user.Id">
+                    <td class="title">@user.Name</td>
+                    <td data-label="E-mail">@user.Email</td>
+                    <td data-label="Rol">@string.Join(", ", user.Roles.Select(RoleCodes.Label))</td>
+                    <td data-label="Laatst ingelogd">@(user.LastLoginAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) ?? "Nog nooit")</td>
+                    <td data-label="Status">
+                        @if (!user.IsActive)
+                        {
+                            <span class="badge">Uitgeschakeld</span>
+                        }
+                        else if (user.IsLocked)
+                        {
+                            <span class="badge warning">Even geblokkeerd</span>
+                        }
+                        else
+                        {
+                            <span class="badge done">@(user.TwoFactorEnabled ? "Actief, twee stappen" : "Actief")</span>
+                        }
+                    </td>
+                    <td class="actions"><button type="button" class="icon-button" title="Wijzigen" @onclick="() => Edit(user)"><Icon Name="edit" /></button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@if (temporary is not null)
+{
+    <Modal Title="Tijdelijk wachtwoord" OnClose="() => temporary = null">
+        <p>Geef dit door aan @temporary.Email, liefst niet per mail. Je ziet het maar één keer. Bij het eerste inloggen moet er een eigen wachtwoord gekozen worden.</p>
+        <p class="secret">@temporary.Password</p>
+        <div class="buttons"><button type="button" @onclick="() => temporary = null">Klaar</button></div>
+    </Modal>
+}
+else if (question != Question.None)
+{
+    <ActionDialog Title="@(question == Question.Password ? "Nieuw tijdelijk wachtwoord?" : "Twee stappen opnieuw instellen?")" Label="Ja, doe maar" Action="ResetAsync" OnClose="Close">
+        <p>
+            @(question == Question.Password
+                ? $"Het huidige wachtwoord van {editing!.Name} werkt dan niet meer."
+                : $"Bij het volgende inloggen koppelt {editing!.Name} opnieuw een telefoon. Doe dit alleen als je zeker weet dat de vraag van {editing.Name} zelf komt.")
+        </p>
+    </ActionDialog>
+}
+else if (input is not null)
+{
+    <Modal Title="@(editing?.Name ?? "Nieuwe gebruiker")" OnClose="Close">
+        <InputForm Model="input" Save="SaveAsync" OnCancel="Close">
+            <Field Label="Voornaam" For="() => input.FirstName"><TextInput @bind-Value="input.FirstName" autocomplete="off" /></Field>
+            <Field Label="Achternaam" For="() => input.LastName"><TextInput @bind-Value="input.LastName" autocomplete="off" /></Field>
+            <Field Label="E-mailadres" For="() => input.Email" Wide><TextInput @bind-Value="input.Email" type="email" autocomplete="off" /></Field>
+            <fieldset>
+                <legend>Rol</legend>
+                @foreach (var (role, text) in Roles)
+                {
+                    <label class="check"><input type="checkbox" checked="@input.Roles.Contains(role)" @onchange="_ => Toggle(role)" /><span>@RoleCodes.Label(role)<br /><span class="muted small">@text</span></span></label>
+                }
+                <ValidationMessage For="() => input.Roles" />
+            </fieldset>
+            <label class="check wide"><InputCheckbox @bind-Value="input.IsActive" />Mag inloggen</label>
+        </InputForm>
+        @if (editing is not null)
+        {
+            <h3>Lukt inloggen niet?</h3>
+            <div class="buttons">
+                <button type="button" class="quiet" @onclick="() => question = Question.Password">Tijdelijk wachtwoord maken</button>
+                @if (editing.TwoFactorEnabled)
+                {
+                    <button type="button" class="quiet" @onclick="() => question = Question.TwoFactor">Twee stappen opnieuw instellen</button>
+                }
+            </div>
+        }
+    </Modal>
+}
+
+@code {
+    private enum Question { None, Password, TwoFactor }
+
+    private static readonly (string Role, string Text)[] Roles =
+    [
+        (RoleCodes.Coach, "Ziet de leden van de eigen groepen en vult testen, wedstrijden en feedback in"),
+        (RoleCodes.HeadCoach, "Ziet alle leden, mag alles wijzigen en verwijderen, en maakt rapporten"),
+        (RoleCodes.Admin, "Mag alles van de hoofdtrainer, en beheert de gebruikers en het logboek"),
+    ];
+
+    private UserItem[]? users;
+    private UserInput? input;
+    private UserItem? editing;
+    private Question question;
+    private TemporaryPassword? temporary;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => users = await Api.GetAsync<UserItem[]>("/users");
+
+    private void Edit(UserItem user) => (editing, input) = (user, new()
+    {
+        FirstName = user.FirstName, LastName = user.LastName, Email = user.Email, Roles = [.. user.Roles], IsActive = user.IsActive,
+    });
+
+    private void Close() => (input, editing, question) = (null, null, Question.None);
+
+    private void Toggle(string role)
+    {
+        if (!input!.Roles.Remove(role)) input.Roles.Add(role);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (editing is null) temporary = await Api.PostAsync<TemporaryPassword>("/users", input);
+        else await Api.PutAsync($"/users/{editing.Id}", input!);
+        Toasts.Done("De gebruiker is bewaard.");
+        await RefreshAsync();
+    }
+
+    private async Task ResetAsync()
+    {
+        if (question == Question.Password) temporary = await Api.PostAsync<TemporaryPassword>($"/users/{editing!.Id}/reset-password");
+        else
+        {
+            await Api.PostAsync($"/users/{editing!.Id}/reset-two-factor");
+            Toasts.Done("Bij het volgende inloggen wordt een telefoon gekoppeld.");
+        }
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        var isSelf = editing?.Id == SignIn.Me?.Id;
+        Close();
+        Lists.Clear();  // coaches are in the dropdowns
+        if (isSelf) await SignIn.RefreshAsync();
+        if (SignIn.Me is { IsAdmin: true }) await LoadAsync();
+    }
+}

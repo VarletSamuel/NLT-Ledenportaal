@@ -1,0 +1,105 @@
+@page "/leden/{Id:int}/{Tab?}"
+@inject Browser Browser
+
+@if (member is null || lists is null)
+{
+    <Loading />
+    return;
+}
+
+<PageTitle>@member.Name, NLT Ledenportaal</PageTitle>
+
+<a class="back" href="leden">Alle leden</a>
+<div class="page-head">
+    <div>
+        <h1>@member.Name</h1>
+        <p>@Summary</p>
+    </div>
+    <div class="buttons">
+        <a class="button quiet" href="testen/nieuw?lid=@Id"><Icon Name="plus" />Test</a>
+        <a class="button quiet" href="leden/@Id/feedback"><Icon Name="plus" />Feedback</a>
+        @if (IsManager)
+        {
+            <a class="button" href="leden/@Id/rapport">Rapport maken</a>
+        }
+    </div>
+</div>
+
+<nav class="tabs" aria-label="Dossier van @member.Name">
+    @foreach (var (path, title) in Tabs)
+    {
+        var isActive = path == (Tab ?? "");
+        <a href="@($"leden/{Id}/{path}".TrimEnd('/'))" class="@(isActive ? "active" : "")" aria-current="@(isActive ? "page" : null)">@title</a>
+    }
+</nav>
+
+@switch (Tab ?? "")
+{
+    case "":
+        <CareerTab Member="member" Names="lists" OnChanged="ReloadAsync" />
+        break;
+    case "testen":
+        <TestsTab Member="member" Names="lists" OnChanged="ReloadAsync" />
+        break;
+    case "wedstrijden":
+        <ResultsTab Member="member" Names="lists" OnChanged="ReloadAsync" />
+        break;
+    case "traject":
+        <TrajectoryTab Member="member" Names="lists" OnChanged="ReloadAsync" />
+        break;
+    case "feedback":
+        <FeedbackTab Member="member" Names="lists" OnChanged="ReloadAsync" />
+        break;
+    case "rapporten" when IsManager:
+        <ReportsTab Member="member" Names="lists" OnChanged="ReloadAsync" />
+        break;
+    case "gegevens":
+        <DetailsTab Member="member" Names="lists" OnChanged="ReloadAsync" />
+        break;
+    default:
+        <p class="empty">Dit onderdeel bestaat niet.</p>
+        break;
+}
+
+@code {
+    private MemberDossier? member;
+    private Lookups? lists;
+    private string? shownTab;
+
+    [Parameter] public int Id { get; set; }
+    [Parameter] public string? Tab { get; set; }
+
+    private IEnumerable<(string Path, string Title)> Tabs =>
+    [
+        ("", "Loopbaan"), ("testen", "Testen"), ("wedstrijden", "Wedstrijden"), ("traject", "Traject"), ("feedback", "Feedback"),
+        .. IsManager ? new[] { ("rapporten", "Rapporten") } : [],
+        ("gegevens", "Gegevens"),
+    ];
+
+    private string Summary
+    {
+        get
+        {
+            if (member!.LeftOn < Today) return $"Lid van {Formats.Date(member.JoinedOn)} tot {Formats.Date(member.LeftOn.Value)}";
+            var groups = member.Memberships.Where(m => m.SeasonId == lists!.CurrentSeasonId && m.LastDay >= Today).Select(m => m.GroupName).ToList();
+            return $"{Formats.Age(member.BirthDate, Today)} jaar, {(groups.Count == 0 ? "nog zonder groep" : string.Join(" en ", groups))}";
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (member?.Id == Id) return;  // only another tab
+        member = null;
+        lists = await Lists.GetAsync();
+        await ReloadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (member is null || shownTab == (Tab ?? "")) return;
+        shownTab = Tab ?? "";
+        await Browser.ShowActiveTabAsync();
+    }
+
+    private async Task ReloadAsync() => member = await Api.GetAsync<MemberDossier>($"/members/{Id}");
+}

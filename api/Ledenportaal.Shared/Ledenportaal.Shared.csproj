@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Used by both the API and the app: data contracts, validation, calculations. No other dependencies. -->
+
+</Project>

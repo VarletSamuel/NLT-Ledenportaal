@@ -1,0 +1,39 @@
+@* Asks for a confirmation. A message from the API is shown in the window itself. *@
+<Modal Title="@Title" OnClose="OnClose">
+    @ChildContent
+    @if (problem is not null)
+    {
+        <p class="message error lines" role="alert">@problem</p>
+    }
+    <div class="buttons">
+        <button type="button" class="@(IsDanger ? "danger" : "")" disabled="@isBusy" @onclick="RunAsync">@Label</button>
+        <button type="button" class="quiet" @onclick="OnClose">Annuleren</button>
+    </div>
+</Modal>
+
+@code {
+    private bool isBusy;
+    private string? problem;
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public bool IsDanger { get; set; }
+    [Parameter, EditorRequired] public EventCallback Action { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private async Task RunAsync()
+    {
+        if (isBusy) return;
+        (isBusy, problem) = (true, null);
+        try
+        {
+            await Action.InvokeAsync();
+        }
+        catch (ApiException e)
+        {
+            problem = e.Message;
+        }
+        isBusy = false;
+    }
+}
